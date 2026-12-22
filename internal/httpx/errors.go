@@ -34,6 +34,9 @@ func Conflict(code, msg string) *APIError   { return newErr(http.StatusConflict,
 func Unprocessable(code, msg string) *APIError {
 	return newErr(http.StatusUnprocessableEntity, code, msg)
 }
+func TooLarge(msg string) *APIError {
+	return newErr(http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", msg)
+}
 func TooMany(msg string) *APIError { return newErr(http.StatusTooManyRequests, "RATE_LIMITED", msg) }
 
 // Validation wraps a binding error as a 400 with details.

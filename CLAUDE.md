@@ -17,7 +17,7 @@ Go + Gin, Postgres 16 (source of truth), Redis 7 (GEO, presence, pub/sub, rate l
 10. Support answers state only what tools returned; off-topic questions are refused without an LLM call.
 
 ## Testing rules
-11. Every concurrency guarantee has a goroutine race test against real Postgres/Redis (testcontainers) under `go test -race`. Do not mock the DB in concurrency tests. Run `internal/invariants` after integration tests.
+11. Every concurrency guarantee has a goroutine race test against real Postgres/Redis (the compose Postgres/Redis, isolated schema per test) under `go test -race`. Do not mock the DB in concurrency tests. Run `internal/invariants` after integration tests.
 12. Run `go vet ./...` and `go test ./...` before every commit.
 
 ## Git rules
