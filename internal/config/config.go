@@ -1,0 +1,50 @@
+// Package config loads settings from environment variables.
+package config
+
+import (
+	"errors"
+	"os"
+	"strconv"
+)
+
+type Config struct {
+	Addr                string
+	DatabaseURL         string
+	RedisURL            string
+	JWTSecret           string
+	WebhookSecret       string
+	EvalEnabled         bool
+	OfferTTLSeconds     int
+	RiderOfflineSeconds int
+}
+
+func Load() (*Config, error) {
+	c := &Config{
+		Addr:                get("ADDR", ":8080"),
+		DatabaseURL:         get("DATABASE_URL", "postgres://tomato:tomato@localhost:5432/tomato?sslmode=disable"),
+		RedisURL:            get("REDIS_URL", "redis://localhost:6379/0"),
+		JWTSecret:           os.Getenv("JWT_SECRET"),
+		WebhookSecret:       get("WEBHOOK_SECRET", "whsec_aiopen_r2_test"),
+		EvalEnabled:         get("EVAL_ENABLED", "false") == "true",
+		OfferTTLSeconds:     getInt("OFFER_TTL_SECONDS", 30),
+		RiderOfflineSeconds: getInt("RIDER_OFFLINE_SECONDS", 60),
+	}
+	if c.JWTSecret == "" {
+		return nil, errors.New("JWT_SECRET is required")
+	}
+	return c, nil
+}
+
+func get(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func getInt(k string, def int) int {
+	if v, err := strconv.Atoi(os.Getenv(k)); err == nil {
+		return v
+	}
+	return def
+}

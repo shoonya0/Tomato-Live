@@ -1,0 +1,6 @@
+.PHONY: test race up down run
+test: ; go test ./...
+race: ; go test -race ./...
+up: ; docker compose up -d postgres redis
+down: ; docker compose down
+run: ; JWT_SECRET=dev EVAL_ENABLED=true go run ./cmd/server
