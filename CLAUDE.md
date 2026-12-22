@@ -1,6 +1,6 @@
 # TomatoLive: project rules
 
-Go + Gin, Postgres 16 (source of truth), Redis 7 (GEO, presence, pub/sub, rate limit). Plan: docs/MODULES.md, docs/ARCHITECTURE.md. Method: TDD (failing test first), code-review-graph for navigation and review.
+Go + Gin, Postgres 16 (source of truth), Redis 7 (GEO, presence, pub/sub, rate limit). Plan: _docs/MODULES.md, _docs/ARCHITECTURE.md. Method: TDD (failing test first), code-review-graph for navigation and review.
 
 ## Concurrency rules (never break)
 1. Postgres is the only source of truth for order status, assignment, offers and reservations. Never decide or answer from Redis or a cache. Redis candidates are hints that Postgres re-checks.
@@ -21,4 +21,4 @@ Go + Gin, Postgres 16 (source of truth), Redis 7 (GEO, presence, pub/sub, rate l
 12. Run `go vet ./...` and `go test ./...` before every commit.
 
 ## Git rules
-Follow the user's global rules: branch per phase (`feature/...`), Conventional Commits, stage by explicit path, no AI attribution, never commit on main, open PRs but do not merge. Update docs/PROGRESS.md in each phase's last commit.
+Follow the user's global rules: branch per phase (`feature/...`), Conventional Commits, stage by explicit path, no AI attribution, never commit on main, open PRs but do not merge. Update _docs/PROGRESS.md in each phase's last commit.

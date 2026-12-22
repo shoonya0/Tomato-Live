@@ -60,7 +60,7 @@ Every submodule starts with its failing tests (TDD). Dependencies are by id.
 | 6.1 | support/tree (pure) | where, why late, ambiguous clarify, no match goes to RAG | - |
 | 6.2 | support/tools: get_order, get_rider_eta, get_order_events, owner-scoped, templated | others' order denied, status verbatim from DB | 1.3, 5.1 |
 | 6.3 | support/delay: rule classifier, orders.delay_reason, admin summary | prep delay, no rider, offer timeouts, on time none | 1.3, 4.4 |
-| 6.4 | support/rag: BM25 over docs/support | off-topic refused with no LLM call, refund policy chunk, no key returns chunk | - |
+| 6.4 | support/rag: BM25 over _docs/support | off-topic refused with no LLM call, refund policy chunk, no key returns chunk | - |
 | 6.5 | support/llm + HTTP: POST /api/support/ask, GET /api/admin/delays | only grounded context sent, error shape | 6.1-6.4 |
 
 ## Phase 7 Bonus (feature/bonus) B, build in this order, cut from the bottom
