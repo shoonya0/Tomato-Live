@@ -12,3 +12,5 @@ Check each item against the diff and report violations with file:line:
 - Pair offers: one row per order sharing `group_id`; all-or-nothing accept; sibling accept is idempotent.
 - Race tests exist for every claim, run with `-race`.
 Opus at high effort is recommended for this review only after asking the user.
+
+Scope the review to the branch diff (`git diff origin/main...HEAD`). Triage findings as Critical, Important or Minor, then follow `apply-review`. Suggest `/code-review` (and `/security-review` for auth or webhook code) before the PR.
