@@ -2,7 +2,7 @@
 name: right-size
 description: Keep code the right size: no over-engineering, no sprawl. Use while writing code and before every commit or PR.
 ---
-Build exactly what the current submodule's failing tests and docs/MODULES.md require, nothing more, nothing less.
+Build exactly what the current submodule's failing tests and _docs/MODULES.md require, nothing more, nothing less.
 
 Do not over-engineer:
 - No interface, generic, factory or config knob without a second real user or a test that needs the seam (the LLM client and the clock-free pure packages are the planned seams).
