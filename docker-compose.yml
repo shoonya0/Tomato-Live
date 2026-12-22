@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: tomato, POSTGRES_PASSWORD: tomato, POSTGRES_DB: tomato }
+    ports: ["5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U tomato"], interval: 3s, retries: 20 }
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 3s, retries: 20 }
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://tomato:tomato@postgres:5432/tomato?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: change-me
+      EVAL_ENABLED: "true"
+      WEBHOOK_SECRET: whsec_aiopen_r2_test
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
