@@ -35,3 +35,16 @@ func SeedReadyOrder(t testing.TB, pool *pgxpool.Pool, id string) {
 	exec(t, pool, `INSERT INTO orders(id, customer_id, restaurant_id, status, total, paid, drop_lat, drop_lng)
 		VALUES ($1,$2,$3,'READY',1000,true,35.01,139.01)`, id, "cust-"+id, "rest-"+id)
 }
+
+// SeedOrder inserts an order with the given status/paid flag; riderID may be "".
+// Customer is "cust-<id>", restaurant "rest-<id>" (auto_accept off).
+func SeedOrder(t testing.TB, pool *pgxpool.Pool, id, status string, paid bool, riderID string) {
+	SeedUser(t, pool, "cust-"+id, "customer")
+	SeedRestaurant(t, pool, "rest-"+id, false)
+	var rider any
+	if riderID != "" {
+		rider = riderID
+	}
+	exec(t, pool, `INSERT INTO orders(id, customer_id, restaurant_id, rider_id, status, total, paid, drop_lat, drop_lng)
+		VALUES ($1,$2,$3,$4,$5,1000,$6,35.01,139.01)`, id, "cust-"+id, "rest-"+id, rider, status, paid)
+}
