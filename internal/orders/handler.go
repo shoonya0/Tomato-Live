@@ -3,6 +3,7 @@ package orders
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 
@@ -15,9 +16,9 @@ import (
 type createReq struct {
 	RestaurantID string `json:"restaurant_id" binding:"required"`
 	Items        []struct {
-		Quantity int          `json:"quantity" binding:"gte=1"`
+		Quantity int          `json:"quantity" binding:"min=1,max=1000"`
 		Price    money.Amount `json:"price"`
-	} `json:"items"`
+	} `json:"items" binding:"omitempty,max=100,dive"`
 	Total    *money.Amount `json:"total"`
 	Delivery *struct {
 		Lat float64 `json:"lat"`
@@ -43,9 +44,14 @@ func (h *handler) create(c *gin.Context) {
 		httpx.Fail(c, httpx.BadRequest("IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required (max 200 chars)"))
 		return
 	}
-	raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
 	if err != nil {
-		httpx.Fail(c, httpx.BadRequest("VALIDATION_ERROR", "cannot read body"))
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			httpx.Fail(c, httpx.TooLarge("request body exceeds 1 MiB"))
+		} else {
+			httpx.Fail(c, httpx.BadRequest("VALIDATION_ERROR", "cannot read body"))
+		}
 		return
 	}
 	var req createReq

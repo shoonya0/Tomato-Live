@@ -86,7 +86,7 @@ func TestIllegalAndUnauthorizedTransitions(t *testing.T) {
 	_, err := svc.Transition(ctx, "o1", "READY", rest) // skips ACCEPTED
 	require.Equal(t, "ILLEGAL_TRANSITION", codeOf(t, err))
 	_, err = svc.Transition(ctx, "o1", "ACCEPTED", orders.Actor{ID: "rest-other", Role: "restaurant"})
-	require.Equal(t, "FORBIDDEN", codeOf(t, err))
+	require.Equal(t, "NOT_FOUND", codeOf(t, err)) // do not reveal other parties' orders
 	_, err = svc.Transition(ctx, "o1", "TELEPORTED", rest)
 	require.Equal(t, "VALIDATION_ERROR", codeOf(t, err))
 	_, err = svc.Transition(ctx, "missing", "ACCEPTED", rest)
@@ -139,7 +139,7 @@ func TestRiderMustBeAssignedToPickUp(t *testing.T) {
 	testutil.SeedRider(t, pool, "rid2", 2)
 	testutil.SeedOrder(t, pool, "o1", "READY", true, "rid1")
 	_, err := svc.Transition(ctx, "o1", "PICKED_UP", orders.Actor{ID: "rid2", Role: "rider"})
-	require.Equal(t, "FORBIDDEN", codeOf(t, err))
+	require.Equal(t, "NOT_FOUND", codeOf(t, err))
 	o, err := svc.Transition(ctx, "o1", "PICKED_UP", orders.Actor{ID: "rid1", Role: "rider"})
 	require.NoError(t, err)
 	require.Equal(t, "PICKED_UP", o.Status)
@@ -150,7 +150,7 @@ func TestCustomerCancelOnlyOwnAndOnlyBeforeAccept(t *testing.T) {
 	svc := orders.NewService(pool)
 	testutil.SeedOrder(t, pool, "o1", "PLACED", false, "")
 	_, err := svc.Transition(ctx, "o1", "CANCELLED", orders.Actor{ID: "someone", Role: "customer"})
-	require.Equal(t, "FORBIDDEN", codeOf(t, err))
+	require.Equal(t, "NOT_FOUND", codeOf(t, err))
 	o, err := svc.Transition(ctx, "o1", "CANCELLED", orders.Actor{ID: "cust-o1", Role: "customer"})
 	require.NoError(t, err)
 	require.Equal(t, "CANCELLED", o.Status)

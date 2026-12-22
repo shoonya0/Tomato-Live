@@ -6,25 +6,34 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
 type Amount int64
 
-var errBad = errors.New("amount must be a non-negative number with at most 2 decimals")
+var (
+	errBad = errors.New("amount must be a plain non-negative number with at most 9 integer digits and 2 decimals")
+	plain  = regexp.MustCompile(`^\d{1,9}(\.\d{1,2})?$`)
+)
 
+// UnmarshalJSON accepts only plain decimals (number or string): no exponents,
+// fractions, signs or padding. The bounds keep quantity*price sums inside int64.
 func (a *Amount) UnmarshalJSON(b []byte) error {
 	s := strings.Trim(string(b), `"`)
-	r, ok := new(big.Rat).SetString(s)
-	if !ok || r.Sign() < 0 {
+	if !plain.MatchString(s) {
 		return errBad
 	}
-	r.Mul(r, big.NewRat(100, 1))
-	if !r.IsInt() || !r.Num().IsInt64() {
+	whole, frac, _ := strings.Cut(s, ".")
+	for len(frac) < 2 {
+		frac += "0"
+	}
+	n, err := strconv.ParseInt(whole+frac, 10, 64)
+	if err != nil {
 		return errBad
 	}
-	*a = Amount(r.Num().Int64())
+	*a = Amount(n)
 	return nil
 }
 

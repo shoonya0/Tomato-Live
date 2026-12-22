@@ -85,6 +85,12 @@ func TestCreateValidation(t *testing.T) {
 	require.Equal(t, 400, e.call("POST", "/api/orders", c, "k", `{"restaurant_id":"r1","total":-5}`).Code) // negative
 	require.Equal(t, 400, e.call("POST", "/api/orders", c, "k", `{"restaurant_id":"r1","total":1,"lat":999,"lng":1}`).Code)
 	require.Equal(t, 400, e.call("POST", "/api/orders", c, "k", `not json`).Code)
+	// items: bad quantity, too many, trailing junk, oversize body
+	require.Equal(t, 400, e.call("POST", "/api/orders", c, "k", `{"restaurant_id":"r1","items":[{"quantity":0,"price":1}]}`).Code)
+	require.Equal(t, 400, e.call("POST", "/api/orders", c, "k", `{"restaurant_id":"r1","items":[{"quantity":-1,"price":10}]}`).Code)
+	require.Equal(t, 400, e.call("POST", "/api/orders", c, "k", `{"restaurant_id":"r1","items":[{"quantity":1001,"price":1}]}`).Code)
+	require.Equal(t, 400, e.call("POST", "/api/orders", c, "k", `{"restaurant_id":"r1","total":5} junk`).Code)
+	require.Equal(t, 413, e.call("POST", "/api/orders", c, "k", `{"restaurant_id":"`+strings.Repeat("a", 1<<20)+`"}`).Code)
 	require.Equal(t, 401, e.call("POST", "/api/orders", "", "k", `{}`).Code)
 	require.Equal(t, 403, e.call("POST", "/api/orders", e.tok("r1", "restaurant"), "k", `{"restaurant_id":"r1","total":1}`).Code)
 }

@@ -44,7 +44,7 @@ Every submodule starts with its failing tests (TDD). Dependencies are by id.
 | 4.3 | dispatch/select: Redis candidates then PG filter | skips full, skips decliners unless only, Redis error requeues | 3.2, 4.1 |
 | 4.4 | dispatch/worker + sweeper (1 s): expire, offer next, recover orphan READY | expire and offer next, orphan requeued, concurrent sweeps idempotent, kill worker still offered in 10 s | 4.1-4.3 |
 | 4.5 | offers HTTP: GET offers, accept, reject | only live pending, other rider 403, repeat accept 200 | 4.1, 1.1 |
-| 4.6 | orders<->offers: cancel from READY releases; DELIVERED releases once | cancel releases, delivered once, wrong rider 403 | 4.1, 1.3 |
+| 4.6 | orders<->offers: cancel from READY cancels queued job and offers and releases (the dispatcher also skips non-READY orders); DELIVERED releases once | cancel releases, delivered once, wrong rider 403 | 4.1, 1.3 |
 | 4.7 | internal/invariants: SQL checks shared by tests, sim, admin | over capacity, double accepted, reserved matches live offers | 0.3 |
 
 ## Phase 5 Tracking (feature/tracking) M, Track

@@ -3,6 +3,7 @@ package evalhooks
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"time"
@@ -47,12 +48,11 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, secret string, enabled bo
 		if r.RiderCapacity == 0 {
 			r.RiderCapacity = 2
 		}
-		out := gin.H{"riders": []actor{}, "restaurants": []actor{}, "customers": []actor{}}
 		riders, rests, custs := []actor{}, []actor{}, []actor{}
 		err := pg.WithTx(c.Request.Context(), pool, func(tx pg.Tx) error {
 			ctx := c.Request.Context()
 			mk := func(prefix, role string) (actor, error) {
-				id := prefix + "-" + uuid.NewString()[:8]
+				id := prefix + "-" + uuid.NewString()[:18]
 				tok, err := auth.Issue(secret, id, role, 24*time.Hour)
 				if err != nil {
 					return actor{}, err
@@ -73,7 +73,7 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, secret string, enabled bo
 					return err
 				}
 				// within ~500 m of the point; auto_accept stays off so the grader drives acceptance
-				if _, err := tx.Exec(ctx, `INSERT INTO restaurants(id, lat, lng) VALUES ($1,$2,$3)`, a.ID, jitter(r.Near.Lat), jitter(r.Near.Lng)); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO restaurants(id, lat, lng) VALUES ($1,$2,$3)`, a.ID, jitter(r.Near.Lat, 90), jitter(r.Near.Lng, 180)); err != nil {
 					return err
 				}
 				rests = append(rests, a)
@@ -96,9 +96,10 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, secret string, enabled bo
 			httpx.Fail(c, fmt.Errorf("eval actors: %w", err))
 			return
 		}
-		out["riders"], out["restaurants"], out["customers"] = riders, rests, custs
-		c.JSON(http.StatusOK, out)
+		c.JSON(http.StatusOK, gin.H{"riders": riders, "restaurants": rests, "customers": custs})
 	})
 }
 
-func jitter(v float64) float64 { return v + (rand.Float64()-0.5)*0.009 }
+func jitter(v, limit float64) float64 {
+	return math.Max(-limit, math.Min(limit, v+(rand.Float64()-0.5)*0.009))
+}

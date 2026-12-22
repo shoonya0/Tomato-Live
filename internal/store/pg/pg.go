@@ -37,18 +37,19 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		if len(name) < 4 || name[len(name)-4:] != ".sql" {
 			continue
 		}
-		var done bool
-		if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name=$1)`, name).Scan(&done); err != nil {
-			return err
-		}
-		if done {
-			continue
-		}
 		sqlText, err := migrations.FS.ReadFile(name)
 		if err != nil {
 			return err
 		}
 		err = WithTx(ctx, pool, func(tx Tx) error {
+			// Serialize concurrent starters, then re-check inside the lock.
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(727274)`); err != nil {
+				return err
+			}
+			var done bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name=$1)`, name).Scan(&done); err != nil || done {
+				return err
+			}
 			if _, err := tx.Exec(ctx, string(sqlText)); err != nil {
 				return err
 			}

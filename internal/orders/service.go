@@ -146,7 +146,7 @@ func (s *Service) Transition(ctx context.Context, id, to string, a Actor) (*Orde
 			return err
 		}
 		if !owns(cur, a, to) {
-			return httpx.Forbidden("not allowed to change this order")
+			return httpx.NotFound("order not found") // do not reveal other parties' orders
 		}
 		if !fsm.Allowed(cur.Status, to, a.Role) {
 			return httpx.Conflict("ILLEGAL_TRANSITION", cur.Status+" -> "+to+" is not allowed")

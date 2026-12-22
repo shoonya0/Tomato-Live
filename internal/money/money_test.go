@@ -9,7 +9,7 @@ import (
 )
 
 func TestUnmarshalAcceptsNumbersAndStrings(t *testing.T) {
-	cases := map[string]int64{`500`: 50000, `25.5`: 2550, `"12.34"`: 1234, `0`: 0, `0.05`: 5, `1e2`: 10000}
+	cases := map[string]int64{`500`: 50000, `25.5`: 2550, `"12.34"`: 1234, `0`: 0, `0.05`: 5}
 	for in, want := range cases {
 		var a money.Amount
 		require.NoError(t, json.Unmarshal([]byte(in), &a), in)
@@ -18,7 +18,7 @@ func TestUnmarshalAcceptsNumbersAndStrings(t *testing.T) {
 }
 
 func TestUnmarshalRejectsBad(t *testing.T) {
-	for _, in := range []string{`-1`, `1.234`, `"abc"`, `null1`, `true`, `1e30`} {
+	for _, in := range []string{`-1`, `1.234`, `"abc"`, `null1`, `true`, `1e30`, `1e2`, `1/4`, `1e999999`, `1234567890`, `5.`, `.5`} {
 		var a money.Amount
 		require.Error(t, json.Unmarshal([]byte(in), &a), in)
 	}
