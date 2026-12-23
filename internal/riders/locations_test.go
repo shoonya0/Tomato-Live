@@ -2,6 +2,8 @@ package riders_test
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,4 +89,57 @@ func TestPingAfterSweepIsFirstAgain(t *testing.T) {
 	_, _ = l.Sweep(ctx, 60*time.Second, now)
 	first, _ := l.Update(ctx, "r1", 35, 139, now)
 	require.True(t, first)
+}
+
+func TestConcurrentSweepsReportEachRiderOnce(t *testing.T) {
+	ctx := context.Background()
+	l := newLoc(t)
+	now := time.Now()
+	for i := 0; i < 20; i++ {
+		_, _ = l.Update(ctx, fmt.Sprintf("r%d", i), 35, 139, now.Add(-2*time.Minute))
+	}
+	var mu sync.Mutex
+	seen := map[string]int{}
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			gone, err := l.Sweep(ctx, time.Minute, now)
+			require.NoError(t, err)
+			mu.Lock()
+			for _, id := range gone {
+				seen[id]++
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	require.Len(t, seen, 20)
+	for id, n := range seen {
+		require.Equal(t, 1, n, id)
+	}
+}
+
+func TestFreshPingSurvivesSweep(t *testing.T) {
+	ctx := context.Background()
+	l := newLoc(t)
+	now := time.Now()
+	_, _ = l.Update(ctx, "r1", 35, 139, now.Add(-2*time.Minute))
+	_, _ = l.Update(ctx, "r1", 35, 139, now) // fresh ping lands before the sweep claims
+	gone, err := l.Sweep(ctx, time.Minute, now)
+	require.NoError(t, err)
+	require.Empty(t, gone)
+	_, ok, _ := l.Last(ctx, "r1")
+	require.True(t, ok)
+}
+
+func TestOlderTimestampNeverMovesLastSeenBack(t *testing.T) {
+	ctx := context.Background()
+	l := newLoc(t)
+	now := time.Now()
+	_, _ = l.Update(ctx, "r1", 35, 139, now)
+	_, _ = l.Update(ctx, "r1", 35, 139, now.Add(-5*time.Minute)) // delayed ping
+	gone, _ := l.Sweep(ctx, time.Minute, now)
+	require.Empty(t, gone)
 }

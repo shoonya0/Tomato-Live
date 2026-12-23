@@ -23,7 +23,7 @@ type req struct {
 	Customers     int `json:"customers" binding:"gte=0,lte=2000"`
 	RiderCapacity int `json:"rider_capacity" binding:"gte=0,lte=10"`
 	Near          *struct {
-		Lat float64 `json:"lat" binding:"gte=-90,lte=90"`
+		Lat float64 `json:"lat" binding:"gte=-85,lte=85"`
 		Lng float64 `json:"lng" binding:"gte=-180,lte=180"`
 	} `json:"near" binding:"required"`
 }
@@ -100,7 +100,7 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, se
 		// Place riders in the location store so they are dispatchable before their first ping.
 		now := time.Now()
 		for _, a := range riders {
-			if _, err := loc.Update(c.Request.Context(), a.ID, jitter(r.Near.Lat, 90), jitter(r.Near.Lng, 180), now); err != nil {
+			if _, err := loc.Update(c.Request.Context(), a.ID, jitter(r.Near.Lat, 85), jitter(r.Near.Lng, 180), now); err != nil {
 				httpx.Fail(c, fmt.Errorf("eval rider location: %w", err))
 				return
 			}

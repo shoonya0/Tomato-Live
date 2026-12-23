@@ -104,3 +104,10 @@ func TestSweepMarksOfflineAndPingBringsBack(t *testing.T) {
 	require.Equal(t, 204, e.post("rider1", "rider1", "rider", ping).Code)
 	require.True(t, e.online(t, "rider1"))
 }
+
+func TestPingLatitudeBeyondGeoLimitIs400(t *testing.T) {
+	e := newEnv(t)
+	require.Equal(t, 400, e.post("rider1", "rider1", "rider", `{"lat":89,"lng":0}`).Code)
+	_, ok, _ := e.loc.Last(context.Background(), "rider1")
+	require.False(t, ok)
+}

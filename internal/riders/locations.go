@@ -36,9 +36,9 @@ func (l *Locations) posKey(id string) string { return l.prefix + "rider:" + id }
 // Update records a ping in one pipelined round trip. It reports true when the rider was
 // not tracked before (first ping, or first after going offline).
 func (l *Locations) Update(ctx context.Context, id string, lat, lng float64, at time.Time) (bool, error) {
-	pipe := l.rdb.Pipeline()
+	pipe := l.rdb.TxPipeline()
 	pipe.GeoAdd(ctx, l.geo, &redis.GeoLocation{Name: id, Latitude: lat, Longitude: lng})
-	added := pipe.ZAdd(ctx, l.seen, redis.Z{Score: float64(at.UnixMilli()), Member: id})
+	added := pipe.ZAddArgs(ctx, l.seen, redis.ZAddArgs{GT: true, Members: []redis.Z{{Score: float64(at.UnixMilli()), Member: id}}})
 	pipe.HSet(ctx, l.posKey(id), "lat", lat, "lng", lng)
 	if _, err := pipe.Exec(ctx); err != nil {
 		return false, err
@@ -76,9 +76,18 @@ func (l *Locations) Last(ctx context.Context, id string) (Point, bool, error) {
 	return Point{lat, lng}, true, nil
 }
 
-// Sweep removes riders silent for longer than maxSilence and returns their ids. ZREM is
-// the claim: only the caller whose ZREM removed the member reports it, so two sweepers
-// never both act on one rider.
+// claim removes a rider only if its last-seen score is still below the cutoff, atomically,
+// so a ping that lands after the stale read keeps the rider alive.
+var claim = redis.NewScript(`
+local s = redis.call('ZSCORE', KEYS[1], ARGV[1])
+if (not s) or tonumber(s) >= tonumber(ARGV[2]) then return 0 end
+redis.call('ZREM', KEYS[1], ARGV[1])
+redis.call('ZREM', KEYS[2], ARGV[1])
+redis.call('DEL', KEYS[3] .. ARGV[1])
+return 1`)
+
+// Sweep removes riders silent for longer than maxSilence and returns their ids. The claim
+// script is the arbiter: only the caller whose script removed the rider reports it.
 func (l *Locations) Sweep(ctx context.Context, maxSilence time.Duration, now time.Time) ([]string, error) {
 	cutoff := strconv.FormatInt(now.Add(-maxSilence).UnixMilli(), 10)
 	stale, err := l.rdb.ZRangeByScore(ctx, l.seen, &redis.ZRangeBy{Min: "-inf", Max: "(" + cutoff}).Result()
@@ -87,21 +96,13 @@ func (l *Locations) Sweep(ctx context.Context, maxSilence time.Duration, now tim
 	}
 	var gone []string
 	for _, id := range stale {
-		n, err := l.rdb.ZRem(ctx, l.seen, id).Result()
+		n, err := claim.Run(ctx, l.rdb, []string{l.seen, l.geo, l.prefix + "rider:"}, id, cutoff).Int()
 		if err != nil {
 			return gone, err
 		}
-		if n == 0 {
-			continue
+		if n == 1 {
+			gone = append(gone, id)
 		}
-		if _, err := l.rdb.Pipelined(ctx, func(p redis.Pipeliner) error {
-			p.ZRem(ctx, l.geo, id)
-			p.Del(ctx, l.posKey(id))
-			return nil
-		}); err != nil {
-			return gone, err
-		}
-		gone = append(gone, id)
 	}
 	return gone, nil
 }

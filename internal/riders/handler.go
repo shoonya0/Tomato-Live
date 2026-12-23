@@ -9,8 +9,9 @@ import (
 	"github.com/shoonya0/tomatolive/internal/httpx"
 )
 
+// Redis GEO only accepts latitudes within about +-85.05, so we validate to +-85.
 type pingReq struct {
-	Lat *float64 `json:"lat" binding:"required,gte=-90,lte=90"`
+	Lat *float64 `json:"lat" binding:"required,gte=-85,lte=85"`
 	Lng *float64 `json:"lng" binding:"required,gte=-180,lte=180"`
 }
 

@@ -1,13 +1,12 @@
 package main
 
 import (
+	"context"
+	"log"
 	"time"
 
-	"context"
-	"github.com/redis/go-redis/v9"
-	"log"
-
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"github.com/shoonya0/tomatolive/internal/auth"
 	"github.com/shoonya0/tomatolive/internal/config"
 	"github.com/shoonya0/tomatolive/internal/evalhooks"
@@ -43,6 +42,7 @@ func main() {
 		log.Fatal(err)
 	}
 	rdb := redis.NewClient(ropt)
+	defer rdb.Close()
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		log.Fatal(err)
 	}

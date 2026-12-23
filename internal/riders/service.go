@@ -23,11 +23,12 @@ func (s *Service) Ping(ctx context.Context, id string, lat, lng float64, at time
 		return err
 	}
 	tag, err := s.pool.Exec(ctx, `UPDATE riders SET online=true WHERE id=$1`, id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
+	if err != nil || tag.RowsAffected() == 0 {
+		// Untrack so the rider's next ping counts as a first ping and retries the SQL.
 		_ = s.loc.Remove(ctx, id)
+		if err != nil {
+			return err
+		}
 		return httpx.NotFound("rider not found")
 	}
 	return nil
