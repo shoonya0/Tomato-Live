@@ -14,3 +14,9 @@
 
 Method: TDD (failing test first), code-review-graph for navigation and review.
 Design: see the approved plan summarized in ARCHITECTURE.md.
+
+## State (2026-12-23)
+- main at c7a8bc5 (phases 0-1 merged). PR #5 (phase 2 payments) open, not merged; /security-review found no high-confidence issues.
+- Open questions for graders: exact POST /api/orders body; webhook `amount` unit (currently compared as major units to order total).
+- Next: phase 3 (feature/locations): Redis GEO ingest, 60 s offline sweeper, nearest query, eval riders into GEO.
+- Deferred review items: wasted INSERT on idempotent replay; valid token for unknown user returns 500 (FK 23503); cancel of READY order must release job/offers/reservation (phase 4).
