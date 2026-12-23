@@ -202,3 +202,61 @@ func TestParallelDispatchersNeverDoubleOffer(t *testing.T) {
 	require.Equal(t, 40, offered)
 	require.NoError(t, invariants.Check(ctx, e.pool))
 }
+
+// More full riders nearby than the candidate window: a free rider further out still gets it.
+func TestFreeRiderBeyondFullNearOnesIsFound(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 60; i++ {
+		e.rider(t, fmt.Sprintf("r%02d", i), 1, 0.0005*float64(i+1))
+	}
+	_, err := e.pool.Exec(ctx, `UPDATE riders SET reserved=1 WHERE id < 'r58'`) // 58 nearest are full
+	require.NoError(t, err)
+	e.ready(t, "o1")
+	_, err = e.d.RunOnce(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"r58"}, e.offerTo(t, "o1"))
+}
+
+func TestGhostRiderInRedisIsSkipped(t *testing.T) {
+	e := newEnv(t)
+	_, err := e.loc.Update(ctx, "ghost", 35.0001, 139.0, time.Now()) // no riders row
+	require.NoError(t, err)
+	e.rider(t, "real", 2, 0.01)
+	e.ready(t, "o1")
+	_, err = e.d.RunOnce(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"real"}, e.offerTo(t, "o1"))
+}
+
+// Riders who all let it expire are retried least-recently-offered first, so a nearer
+// unresponsive rider cannot capture the order.
+func TestPriorRidersRotate(t *testing.T) {
+	e := newEnv(t)
+	e.rider(t, "a", 2, 0.001)
+	e.rider(t, "b", 2, 0.01)
+	e.ready(t, "o1")
+	var got []string
+	for i := 0; i < 4; i++ {
+		_, err := e.d.RunOnce(ctx)
+		require.NoError(t, err)
+		got = append(got, e.offerTo(t, "o1")...)
+		_, _ = e.pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second' WHERE status='PENDING'`)
+		require.NoError(t, e.d.Sweep(ctx))
+	}
+	require.Equal(t, []string{"a", "b", "a", "b"}, got)
+}
+
+func TestPoisonJobIsNotRequeuedUntilItsHoldEnds(t *testing.T) {
+	e := newEnv(t)
+	testutil.SeedReadyOrder(t, e.pool, "o1")
+	_, err := e.pool.Exec(ctx, `INSERT INTO dispatch_jobs(order_id, state, run_at) VALUES ('o1','POISON', now() + interval '60 seconds')`)
+	require.NoError(t, err)
+	require.NoError(t, e.d.Sweep(ctx))
+	var n int
+	require.NoError(t, e.pool.QueryRow(ctx, `SELECT count(*) FROM dispatch_jobs WHERE state='QUEUED'`).Scan(&n))
+	require.Equal(t, 0, n)
+	_, _ = e.pool.Exec(ctx, `UPDATE dispatch_jobs SET run_at = now() - interval '1 second'`)
+	require.NoError(t, e.d.Sweep(ctx))
+	require.NoError(t, e.pool.QueryRow(ctx, `SELECT count(*) FROM dispatch_jobs WHERE state='QUEUED'`).Scan(&n))
+	require.Equal(t, 1, n)
+}

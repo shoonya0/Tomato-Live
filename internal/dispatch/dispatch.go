@@ -111,7 +111,7 @@ func (d *Dispatcher) handle(ctx context.Context, j job) (outcome, error) {
 		j.orderID).Scan(&live); err != nil || live {
 		return done, err
 	}
-	cands, err := d.loc.Nearest(ctx, lat, lng, d.o.RadiusM, d.o.Candidates)
+	cands, err := d.freeCandidates(ctx, lat, lng)
 	if err != nil {
 		return done, err
 	}
@@ -131,53 +131,101 @@ func (d *Dispatcher) handle(ctx context.Context, j job) (outcome, error) {
 	return noRider, nil
 }
 
-// order keeps distance order but tries riders who already let this order time out last.
-func order(cands []riders.Candidate, prior []string) []string {
-	skip := make(map[string]bool, len(prior))
-	for _, p := range prior {
-		skip[p] = true
-	}
-	var first, last []string
-	for _, c := range cands {
-		if skip[c.ID] {
-			last = append(last, c.ID)
-		} else {
-			first = append(first, c.ID)
+// freeCandidates returns up to Candidates riders, nearest first, that Postgres says are
+// online with a free slot. Redis only ranks by distance; if the nearest window is all
+// full it widens, so a free rider further out is never starved.
+func (d *Dispatcher) freeCandidates(ctx context.Context, lat, lng float64) ([]riders.Candidate, error) {
+	for k := 50; ; k *= 4 {
+		cands, err := d.loc.Nearest(ctx, lat, lng, d.o.RadiusM, k)
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, len(cands))
+		for i, c := range cands {
+			ids[i] = c.ID
+		}
+		rows, err := d.pool.Query(ctx, `SELECT id FROM riders WHERE id = ANY($1) AND online AND reserved < capacity`, ids)
+		if err != nil {
+			return nil, err
+		}
+		free, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return nil, err
+		}
+		ok := make(map[string]bool, len(free))
+		for _, id := range free {
+			ok[id] = true
+		}
+		var out []riders.Candidate
+		for _, c := range cands {
+			if ok[c.ID] && len(out) < d.o.Candidates {
+				out = append(out, c)
+			}
+		}
+		if len(out) > 0 || len(cands) < k || k >= 3200 {
+			return out, nil
 		}
 	}
-	return append(first, last...)
+}
+
+// order keeps distance order, but riders who already let this order time out go last,
+// least recently offered first, so one unresponsive rider cannot capture the order.
+func order(cands []riders.Candidate, prior []string) []string {
+	inPrior := make(map[string]bool, len(prior))
+	for _, p := range prior {
+		inPrior[p] = true
+	}
+	near := make(map[string]bool, len(cands))
+	var out []string
+	for _, c := range cands {
+		near[c.ID] = true
+		if !inPrior[c.ID] {
+			out = append(out, c.ID)
+		}
+	}
+	for _, p := range prior {
+		if near[p] {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (d *Dispatcher) finish(ctx context.Context, j job, res outcome, err error) {
+	if err != nil && ctx.Err() != nil {
+		return // shutting down: the lease expires and the job is retried
+	}
 	switch {
 	case err != nil:
-		// attempts only count real failures; POISON keeps the job visible to ops.
+		// attempts only count real failures. POISON stays visible to ops; its run_at holds
+		// Sweep off for 60 s so a poisoned order is retried slowly, not every second.
 		_, _ = d.pool.Exec(ctx, `UPDATE dispatch_jobs SET attempts = attempts + 1, last_error = $2,
 			state = CASE WHEN attempts + 1 >= $3 THEN 'POISON' ELSE state END,
-			run_at = now() + make_interval(secs => 1 + random() * 4) WHERE id=$1`, j.id, err.Error(), d.o.MaxErrors)
+			run_at = now() + CASE WHEN attempts + 1 >= $3 THEN interval '60 seconds'
+				ELSE make_interval(secs => 1 + random() * 4) END
+			WHERE id=$1 AND state='QUEUED'`, j.id, err.Error(), d.o.MaxErrors)
 	case res == noRider:
 		// Jittered backoff so many waiting orders do not retry on the same tick.
-		_, _ = d.pool.Exec(ctx, `UPDATE dispatch_jobs SET run_at = now() + make_interval(secs => 2 + random() * 3) WHERE id=$1`, j.id)
+		_, _ = d.pool.Exec(ctx, `UPDATE dispatch_jobs SET run_at = now() + make_interval(secs => 2 + random() * 3) WHERE id=$1 AND state='QUEUED'`, j.id)
 		_, _ = d.pool.Exec(ctx, `INSERT INTO order_events(order_id, type)
 			SELECT $1, 'no_rider_available' WHERE NOT EXISTS (SELECT 1 FROM order_events
 				WHERE order_id=$1 AND type='no_rider_available' AND at > now() - interval '60 seconds')`, j.orderID)
 	default:
-		_, _ = d.pool.Exec(ctx, `UPDATE dispatch_jobs SET state='DONE' WHERE id=$1`, j.id)
+		_, _ = d.pool.Exec(ctx, `UPDATE dispatch_jobs SET state='DONE' WHERE id=$1 AND state='QUEUED'`, j.id)
 	}
 }
 
 // Sweep expires overdue offers and re-queues READY orders that have no live offer and no
 // queued job (an expired offer, or a job lost to a crash).
 func (d *Dispatcher) Sweep(ctx context.Context) error {
-	if _, err := d.off.ExpireDue(ctx); err != nil {
-		return err
-	}
+	_, expErr := d.off.ExpireDue(ctx) // a partial failure must not skip the requeue below
 	_, err := d.pool.Exec(ctx, `INSERT INTO dispatch_jobs(order_id)
 		SELECT o.id FROM orders o WHERE o.status='READY' AND o.rider_id IS NULL
 		AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status IN ('PENDING','ACCEPTED'))
 		AND NOT EXISTS (SELECT 1 FROM dispatch_jobs j WHERE j.order_id=o.id AND j.state='QUEUED')
+		AND NOT EXISTS (SELECT 1 FROM dispatch_jobs j WHERE j.order_id=o.id AND j.state='POISON' AND j.run_at > now())
 		ON CONFLICT DO NOTHING`)
-	return err
+	return errors.Join(expErr, err)
 }
 
 // Run drains the queue every 250 ms and sweeps every second until ctx ends.
