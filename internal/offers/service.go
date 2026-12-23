@@ -73,13 +73,13 @@ func (s *Service) Offer(ctx context.Context, orderID, riderID string) (string, e
 
 // Accept assigns the order to the rider if the offer is still live by the DB clock.
 // Repeating a successful accept by the same rider is a no-op success.
-func (s *Service) Accept(ctx context.Context, riderID, offerID string) error {
+func (s *Service) Accept(ctx context.Context, riderID, offerID string) (string, error) {
 	var orderID string
 	err := s.pool.QueryRow(ctx, `SELECT order_id FROM offers WHERE id=$1 AND rider_id=$2`, offerID, riderID).Scan(&orderID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return httpx.NotFound("offer not found")
+		return "", httpx.NotFound("offer not found")
 	} else if err != nil {
-		return err
+		return "", err
 	}
 	var lost error
 	err = pg.WithTx(ctx, s.pool, func(tx pg.Tx) error {
@@ -122,9 +122,9 @@ func (s *Service) Accept(ctx context.Context, riderID, offerID string) error {
 		return event(ctx, tx, orderID, "assigned", map[string]string{"rider": riderID, "offer": offerID})
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
-	return lost
+	return orderID, lost
 }
 
 // ListPending returns the rider's offers that can still be accepted right now.
@@ -199,12 +199,12 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 
 // CancelForOrder frees any live offer of a cancelled order. Call it inside the tx that
 // holds the order lock. Safe to call twice.
-func (s *Service) CancelForOrder(ctx context.Context, tx pg.Tx, orderID string) error {
+func CancelForOrder(ctx context.Context, tx pg.Tx, orderID string) error {
 	return releaseAll(ctx, tx, orderID, "CANCELLED", `('PENDING','ACCEPTED')`)
 }
 
 // Complete frees the rider's slot when the order is delivered. Safe to call twice.
-func (s *Service) Complete(ctx context.Context, tx pg.Tx, orderID string) error {
+func Complete(ctx context.Context, tx pg.Tx, orderID string) error {
 	return releaseAll(ctx, tx, orderID, "COMPLETED", `('ACCEPTED')`)
 }
 

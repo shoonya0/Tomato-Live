@@ -103,8 +103,10 @@ func TestAcceptAssignsOrderAndIsIdempotent(t *testing.T) {
 	pool, svc := setup(t, 1, 1, 2)
 	id, err := svc.Offer(ctx, "o0", "r0")
 	require.NoError(t, err)
-	require.NoError(t, svc.Accept(ctx, "r0", id))
-	require.NoError(t, svc.Accept(ctx, "r0", id)) // retry by the same rider
+	_, err = svc.Accept(ctx, "r0", id)
+	require.NoError(t, err)
+	_, err = svc.Accept(ctx, "r0", id)
+	require.NoError(t, err) // retry by the same rider
 	var rider string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT rider_id FROM orders WHERE id='o0'`).Scan(&rider))
 	require.Equal(t, "r0", rider)
@@ -115,7 +117,8 @@ func TestAcceptByOtherRiderIsNotFound(t *testing.T) {
 	_, svc := setup(t, 2, 1, 2)
 	id, err := svc.Offer(ctx, "o0", "r0")
 	require.NoError(t, err)
-	require.Equal(t, "NOT_FOUND", apiCode(svc.Accept(ctx, "r1", id)))
+	_, err = svc.Accept(ctx, "r1", id)
+	require.Equal(t, "NOT_FOUND", apiCode(err))
 }
 
 // Q2: accepting after the 30 s window loses, even before the sweeper has run.
@@ -125,7 +128,8 @@ func TestLateAcceptIsRejectedByDBClock(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second'`)
 	require.NoError(t, err)
-	require.Equal(t, "OFFER_EXPIRED", apiCode(svc.Accept(ctx, "r0", id)))
+	_, err = svc.Accept(ctx, "r0", id)
+	require.Equal(t, "OFFER_EXPIRED", apiCode(err))
 	var rider *string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT rider_id FROM orders WHERE id='o0'`).Scan(&rider))
 	require.Nil(t, rider)
@@ -139,7 +143,8 @@ func TestAcceptAfterSweeperExpiredIt(t *testing.T) {
 	n, err := svc.ExpireDue(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
-	require.Equal(t, "OFFER_EXPIRED", apiCode(svc.Accept(ctx, "r0", id)))
+	_, err = svc.Accept(ctx, "r0", id)
+	require.Equal(t, "OFFER_EXPIRED", apiCode(err))
 	mustInvariants(t, pool)
 }
 
@@ -190,7 +195,7 @@ func TestAcceptVsExpireVsCancelRace(t *testing.T) {
 		_, _ = pool.Exec(ctx, `UPDATE offers SET expires_at = now() + interval '30 milliseconds'`)
 		var wg sync.WaitGroup
 		wg.Add(3)
-		go func() { defer wg.Done(); _ = svc.Accept(ctx, "r0", id) }()
+		go func() { defer wg.Done(); _, _ = svc.Accept(ctx, "r0", id) }()
 		go func() { defer wg.Done(); _, _ = svc.ExpireDue(ctx) }()
 		go func() {
 			defer wg.Done()
@@ -198,7 +203,7 @@ func TestAcceptVsExpireVsCancelRace(t *testing.T) {
 				if _, err := tx.Exec(ctx, `UPDATE orders SET status='CANCELLED' WHERE id='o0'`); err != nil {
 					return err
 				}
-				return svc.CancelForOrder(ctx, tx, "o0")
+				return offers.CancelForOrder(ctx, tx, "o0")
 			})
 		}()
 		wg.Wait()
@@ -209,11 +214,12 @@ func TestAcceptVsExpireVsCancelRace(t *testing.T) {
 func TestCancelReleasesLiveOfferAndAccepted(t *testing.T) {
 	pool, svc := setup(t, 2, 2, 2)
 	a, _ := svc.Offer(ctx, "o0", "r0")
-	require.NoError(t, svc.Accept(ctx, "r0", a))
+	_, err := svc.Accept(ctx, "r0", a)
+	require.NoError(t, err)
 	_, _ = svc.Offer(ctx, "o1", "r1")
 	for _, o := range []string{"o0", "o1"} {
-		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return svc.CancelForOrder(ctx, tx, o) }))
-		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return svc.CancelForOrder(ctx, tx, o) })) // twice is a no-op
+		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return offers.CancelForOrder(ctx, tx, o) }))
+		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return offers.CancelForOrder(ctx, tx, o) })) // twice is a no-op
 	}
 	var reserved int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT sum(reserved) FROM riders`).Scan(&reserved))
@@ -223,9 +229,10 @@ func TestCancelReleasesLiveOfferAndAccepted(t *testing.T) {
 func TestCompleteReleasesCapacityOnce(t *testing.T) {
 	pool, svc := setup(t, 1, 1, 2)
 	a, _ := svc.Offer(ctx, "o0", "r0")
-	require.NoError(t, svc.Accept(ctx, "r0", a))
+	_, err := svc.Accept(ctx, "r0", a)
+	require.NoError(t, err)
 	for i := 0; i < 2; i++ {
-		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return svc.Complete(ctx, tx, "o0") }))
+		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return offers.Complete(ctx, tx, "o0") }))
 	}
 	var reserved int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT reserved FROM riders WHERE id='r0'`).Scan(&reserved))
