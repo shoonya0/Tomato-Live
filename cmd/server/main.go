@@ -3,14 +3,17 @@ package main
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"github.com/shoonya0/tomatolive/internal/auth"
 	"github.com/shoonya0/tomatolive/internal/config"
 	"github.com/shoonya0/tomatolive/internal/evalhooks"
 	"github.com/shoonya0/tomatolive/internal/httpx"
 	"github.com/shoonya0/tomatolive/internal/orders"
 	"github.com/shoonya0/tomatolive/internal/payments"
+	"github.com/shoonya0/tomatolive/internal/riders"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 )
 
@@ -34,8 +37,24 @@ func main() {
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
 
 	api := r.Group("/api")
-	evalhooks.Register(api, pool, cfg.JWTSecret, cfg.EvalEnabled)
-	orders.Register(api.Group("", auth.Authenticate(cfg.JWTSecret, false)), orders.NewService(pool))
+	ropt, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	rdb := redis.NewClient(ropt)
+	defer rdb.Close()
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		log.Fatal(err)
+	}
+	loc := riders.NewLocations(rdb, "")
+	riderSvc := riders.NewService(pool, loc)
+	go riderSvc.RunSweeper(ctx, time.Duration(cfg.RiderOfflineSeconds)*time.Second, 5*time.Second,
+		func(err error) { log.Printf("rider sweeper: %v", err) })
+
+	evalhooks.Register(api, pool, loc, cfg.JWTSecret, cfg.EvalEnabled)
+	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false))
+	orders.Register(authed, orders.NewService(pool))
+	riders.Register(authed, riderSvc)
 	payments.Register(api, payments.NewService(pool), cfg.WebhookSecret)
 
 	log.Fatal(r.Run(cfg.Addr))

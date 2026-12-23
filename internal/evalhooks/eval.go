@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shoonya0/tomatolive/internal/auth"
 	"github.com/shoonya0/tomatolive/internal/httpx"
+	"github.com/shoonya0/tomatolive/internal/riders"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 )
 
@@ -22,7 +23,7 @@ type req struct {
 	Customers     int `json:"customers" binding:"gte=0,lte=2000"`
 	RiderCapacity int `json:"rider_capacity" binding:"gte=0,lte=10"`
 	Near          *struct {
-		Lat float64 `json:"lat" binding:"gte=-90,lte=90"`
+		Lat float64 `json:"lat" binding:"gte=-85,lte=85"`
 		Lng float64 `json:"lng" binding:"gte=-180,lte=180"`
 	} `json:"near" binding:"required"`
 }
@@ -34,7 +35,7 @@ type actor struct {
 }
 
 // Register mounts POST /eval/actors. When disabled the route answers 404.
-func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, secret string, enabled bool) {
+func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, secret string, enabled bool) {
 	rg.POST("/eval/actors", func(c *gin.Context) {
 		if !enabled {
 			httpx.Fail(c, httpx.NotFound("not found"))
@@ -95,6 +96,14 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, secret string, enabled bo
 		if err != nil {
 			httpx.Fail(c, fmt.Errorf("eval actors: %w", err))
 			return
+		}
+		// Place riders in the location store so they are dispatchable before their first ping.
+		now := time.Now()
+		for _, a := range riders {
+			if _, err := loc.Update(c.Request.Context(), a.ID, jitter(r.Near.Lat, 85), jitter(r.Near.Lng, 180), now); err != nil {
+				httpx.Fail(c, fmt.Errorf("eval rider location: %w", err))
+				return
+			}
 		}
 		c.JSON(http.StatusOK, gin.H{"riders": riders, "restaurants": rests, "customers": custs})
 	})

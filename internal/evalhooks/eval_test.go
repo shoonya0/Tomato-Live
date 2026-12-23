@@ -10,21 +10,24 @@ import (
 	"github.com/shoonya0/tomatolive/internal/auth"
 	"github.com/shoonya0/tomatolive/internal/evalhooks"
 	"github.com/shoonya0/tomatolive/internal/httpx"
+	"github.com/shoonya0/tomatolive/internal/riders"
 	"github.com/shoonya0/tomatolive/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
-func engine(t *testing.T, enabled bool) (*gin.Engine, func(string) int) {
+func engine(t *testing.T, enabled bool) (*gin.Engine, func(string) int, *riders.Locations) {
 	gin.SetMode(gin.TestMode)
 	pool := testutil.NewDB(t)
 	r := gin.New()
 	r.Use(httpx.RequestID(), httpx.ErrorHandler())
-	evalhooks.Register(r.Group("/api"), pool, "s", enabled)
+	rdb, prefix := testutil.NewRedis(t)
+	loc := riders.NewLocations(rdb, prefix)
+	evalhooks.Register(r.Group("/api"), pool, loc, "s", enabled)
 	return r, func(q string) int {
 		var n int
 		require.NoError(t, pool.QueryRow(t.Context(), q).Scan(&n))
 		return n
-	}
+	}, loc
 }
 
 const body = `{"riders":3,"restaurants":2,"customers":2,"near":{"lat":35.68,"lng":139.76},"rider_capacity":2}`
@@ -36,12 +39,12 @@ func post(r *gin.Engine, b string) *httptest.ResponseRecorder {
 }
 
 func TestDisabledIs404(t *testing.T) {
-	r, _ := engine(t, false)
+	r, _, _ := engine(t, false)
 	require.Equal(t, 404, post(r, body).Code)
 }
 
 func TestCreatesActorsWithUsableTokens(t *testing.T) {
-	r, count := engine(t, true)
+	r, count, _ := engine(t, true)
 	w := post(r, body)
 	require.Equal(t, 200, w.Code, w.Body.String())
 	var out struct {
@@ -71,8 +74,16 @@ func TestCreatesActorsWithUsableTokens(t *testing.T) {
 }
 
 func TestValidation(t *testing.T) {
-	r, _ := engine(t, true)
+	r, _, _ := engine(t, true)
 	require.Equal(t, 400, post(r, `{"riders":-1}`).Code)
 	require.Equal(t, 400, post(r, `{"riders":100000,"near":{"lat":1,"lng":1}}`).Code)
 	require.Equal(t, 400, post(r, `nope`).Code)
+}
+
+func TestRidersAreDispatchableImmediately(t *testing.T) {
+	r, _, loc := engine(t, true)
+	require.Equal(t, 200, post(r, body).Code)
+	got, err := loc.Nearest(t.Context(), 35.68, 139.76, 2000, 10)
+	require.NoError(t, err)
+	require.Len(t, got, 3)
 }
