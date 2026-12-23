@@ -4,17 +4,14 @@ package testutil
 
 import (
 	"context"
-	"fmt"
 	"os"
-	"sync/atomic"
+	"strings"
 	"testing"
-	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 )
-
-var seq atomic.Int64
 
 func dsn() string {
 	if v := os.Getenv("TEST_DATABASE_URL"); v != "" {
@@ -31,7 +28,7 @@ func NewDB(t testing.TB) *pgxpool.Pool {
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	schema := fmt.Sprintf("t_%d_%d", time.Now().UnixNano(), seq.Add(1))
+	schema := "t_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		t.Fatalf("postgres not reachable (run `make up`): %v", err)
 	}
