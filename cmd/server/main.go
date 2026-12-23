@@ -9,8 +9,10 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/shoonya0/tomatolive/internal/auth"
 	"github.com/shoonya0/tomatolive/internal/config"
+	"github.com/shoonya0/tomatolive/internal/dispatch"
 	"github.com/shoonya0/tomatolive/internal/evalhooks"
 	"github.com/shoonya0/tomatolive/internal/httpx"
+	"github.com/shoonya0/tomatolive/internal/offers"
 	"github.com/shoonya0/tomatolive/internal/orders"
 	"github.com/shoonya0/tomatolive/internal/payments"
 	"github.com/shoonya0/tomatolive/internal/riders"
@@ -51,10 +53,14 @@ func main() {
 	go riderSvc.RunSweeper(ctx, time.Duration(cfg.RiderOfflineSeconds)*time.Second, 5*time.Second,
 		func(err error) { log.Printf("rider sweeper: %v", err) })
 
+	offerSvc := offers.NewService(pool, cfg.OfferTTLSeconds)
+	go dispatch.New(pool, loc, offerSvc, dispatch.Options{}).Run(ctx, func(err error) { log.Printf("dispatch: %v", err) })
+
 	evalhooks.Register(api, pool, loc, cfg.JWTSecret, cfg.EvalEnabled)
 	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false))
 	orders.Register(authed, orders.NewService(pool))
 	riders.Register(authed, riderSvc)
+	offers.Register(authed, offerSvc)
 	payments.Register(api, payments.NewService(pool), cfg.WebhookSecret)
 
 	log.Fatal(r.Run(cfg.Addr))
