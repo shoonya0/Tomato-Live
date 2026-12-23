@@ -1,0 +1,243 @@
+package offers_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shoonya0/tomatolive/internal/httpx"
+	"github.com/shoonya0/tomatolive/internal/invariants"
+	"github.com/shoonya0/tomatolive/internal/offers"
+	"github.com/shoonya0/tomatolive/internal/store/pg"
+	"github.com/shoonya0/tomatolive/internal/testutil"
+	"github.com/stretchr/testify/require"
+)
+
+var ctx = context.Background()
+
+func setup(t *testing.T, riders, orders, capacity int) (*pgxpool.Pool, *offers.Service) {
+	pool := testutil.NewDB(t)
+	for i := 0; i < riders; i++ {
+		testutil.SeedRider(t, pool, fmt.Sprintf("r%d", i), capacity)
+	}
+	for i := 0; i < orders; i++ {
+		testutil.SeedReadyOrder(t, pool, fmt.Sprintf("o%d", i))
+	}
+	return pool, offers.NewService(pool, 30)
+}
+
+func apiCode(err error) string {
+	var e *httpx.APIError
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return ""
+}
+
+func mustInvariants(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	require.NoError(t, invariants.Check(ctx, pool))
+}
+
+// Q1: many riders racing to be offered one order: exactly one live offer.
+func TestParallelOffersOneOrderOneLiveOffer(t *testing.T) {
+	pool, svc := setup(t, 50, 1, 2)
+	var ok atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := svc.Offer(ctx, "o0", fmt.Sprintf("r%d", i)); err == nil {
+				ok.Add(1)
+			}
+		}(i)
+	}
+	wg.Wait()
+	require.EqualValues(t, 1, ok.Load())
+	mustInvariants(t, pool)
+}
+
+// Capacity: one rider offered 10 orders in parallel never holds more than capacity.
+func TestParallelOffersRespectCapacity(t *testing.T) {
+	pool, svc := setup(t, 1, 10, 2)
+	var ok atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := svc.Offer(ctx, fmt.Sprintf("o%d", i), "r0"); err == nil {
+				ok.Add(1)
+			} else {
+				require.ErrorIs(t, err, offers.ErrNoCapacity)
+			}
+		}(i)
+	}
+	wg.Wait()
+	require.EqualValues(t, 2, ok.Load())
+	mustInvariants(t, pool)
+}
+
+func TestOfferRequiresReadyUnassignedOrder(t *testing.T) {
+	pool, svc := setup(t, 1, 0, 2)
+	testutil.SeedOrder(t, pool, "placed", "PLACED", true, "")
+	_, err := svc.Offer(ctx, "placed", "r0")
+	require.ErrorIs(t, err, offers.ErrNotOfferable)
+	mustInvariants(t, pool)
+}
+
+func TestOfflineRiderGetsNoOffer(t *testing.T) {
+	pool, svc := setup(t, 1, 1, 2)
+	_, err := pool.Exec(ctx, `UPDATE riders SET online=false`)
+	require.NoError(t, err)
+	_, err = svc.Offer(ctx, "o0", "r0")
+	require.ErrorIs(t, err, offers.ErrNoCapacity)
+}
+
+func TestAcceptAssignsOrderAndIsIdempotent(t *testing.T) {
+	pool, svc := setup(t, 1, 1, 2)
+	id, err := svc.Offer(ctx, "o0", "r0")
+	require.NoError(t, err)
+	require.NoError(t, svc.Accept(ctx, "r0", id))
+	require.NoError(t, svc.Accept(ctx, "r0", id)) // retry by the same rider
+	var rider string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT rider_id FROM orders WHERE id='o0'`).Scan(&rider))
+	require.Equal(t, "r0", rider)
+	mustInvariants(t, pool)
+}
+
+func TestAcceptByOtherRiderIsNotFound(t *testing.T) {
+	_, svc := setup(t, 2, 1, 2)
+	id, err := svc.Offer(ctx, "o0", "r0")
+	require.NoError(t, err)
+	require.Equal(t, "NOT_FOUND", apiCode(svc.Accept(ctx, "r1", id)))
+}
+
+// Q2: accepting after the 30 s window loses, even before the sweeper has run.
+func TestLateAcceptIsRejectedByDBClock(t *testing.T) {
+	pool, svc := setup(t, 1, 1, 2)
+	id, err := svc.Offer(ctx, "o0", "r0")
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second'`)
+	require.NoError(t, err)
+	require.Equal(t, "OFFER_EXPIRED", apiCode(svc.Accept(ctx, "r0", id)))
+	var rider *string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT rider_id FROM orders WHERE id='o0'`).Scan(&rider))
+	require.Nil(t, rider)
+	mustInvariants(t, pool)
+}
+
+func TestAcceptAfterSweeperExpiredIt(t *testing.T) {
+	pool, svc := setup(t, 1, 1, 2)
+	id, _ := svc.Offer(ctx, "o0", "r0")
+	_, _ = pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second'`)
+	n, err := svc.ExpireDue(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, "OFFER_EXPIRED", apiCode(svc.Accept(ctx, "r0", id)))
+	mustInvariants(t, pool)
+}
+
+func TestExpiredOfferIsNotListed(t *testing.T) {
+	pool, svc := setup(t, 1, 2, 2)
+	_, _ = svc.Offer(ctx, "o0", "r0")
+	_, _ = svc.Offer(ctx, "o1", "r0")
+	_, _ = pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second' WHERE order_id='o0'`)
+	got, err := svc.ListPending(ctx, "r0")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, "o1", got[0].OrderID)
+}
+
+// Expiry releases the reservation exactly once however many sweepers race.
+func TestParallelExpireReleasesOnce(t *testing.T) {
+	pool, svc := setup(t, 3, 3, 2)
+	for i := 0; i < 3; i++ {
+		_, err := svc.Offer(ctx, fmt.Sprintf("o%d", i), fmt.Sprintf("r%d", i))
+		require.NoError(t, err)
+	}
+	_, _ = pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second'`)
+	var total atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			n, err := svc.ExpireDue(ctx)
+			require.NoError(t, err)
+			total.Add(int32(n))
+		}()
+	}
+	wg.Wait()
+	require.EqualValues(t, 3, total.Load())
+	var reserved int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT sum(reserved) FROM riders`).Scan(&reserved))
+	require.Equal(t, 0, reserved)
+	mustInvariants(t, pool)
+}
+
+// Accept racing the sweeper and a cancel: whatever wins, invariants hold.
+func TestAcceptVsExpireVsCancelRace(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		pool, svc := setup(t, 1, 1, 2)
+		id, err := svc.Offer(ctx, "o0", "r0")
+		require.NoError(t, err)
+		_, _ = pool.Exec(ctx, `UPDATE offers SET expires_at = now() + interval '30 milliseconds'`)
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() { defer wg.Done(); _ = svc.Accept(ctx, "r0", id) }()
+		go func() { defer wg.Done(); _, _ = svc.ExpireDue(ctx) }()
+		go func() {
+			defer wg.Done()
+			_ = pg.WithTx(ctx, pool, func(tx pg.Tx) error {
+				if _, err := tx.Exec(ctx, `UPDATE orders SET status='CANCELLED' WHERE id='o0'`); err != nil {
+					return err
+				}
+				return svc.CancelForOrder(ctx, tx, "o0")
+			})
+		}()
+		wg.Wait()
+		mustInvariants(t, pool)
+	}
+}
+
+func TestCancelReleasesLiveOfferAndAccepted(t *testing.T) {
+	pool, svc := setup(t, 2, 2, 2)
+	a, _ := svc.Offer(ctx, "o0", "r0")
+	require.NoError(t, svc.Accept(ctx, "r0", a))
+	_, _ = svc.Offer(ctx, "o1", "r1")
+	for _, o := range []string{"o0", "o1"} {
+		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return svc.CancelForOrder(ctx, tx, o) }))
+		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return svc.CancelForOrder(ctx, tx, o) })) // twice is a no-op
+	}
+	var reserved int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT sum(reserved) FROM riders`).Scan(&reserved))
+	require.Equal(t, 0, reserved)
+}
+
+func TestCompleteReleasesCapacityOnce(t *testing.T) {
+	pool, svc := setup(t, 1, 1, 2)
+	a, _ := svc.Offer(ctx, "o0", "r0")
+	require.NoError(t, svc.Accept(ctx, "r0", a))
+	for i := 0; i < 2; i++ {
+		require.NoError(t, pg.WithTx(ctx, pool, func(tx pg.Tx) error { return svc.Complete(ctx, tx, "o0") }))
+	}
+	var reserved int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT reserved FROM riders WHERE id='r0'`).Scan(&reserved))
+	require.Equal(t, 0, reserved)
+}
+
+func TestPriorRidersListsExpiredAndRejected(t *testing.T) {
+	pool, svc := setup(t, 2, 1, 2)
+	_, _ = svc.Offer(ctx, "o0", "r0")
+	_, _ = pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second'`)
+	_, _ = svc.ExpireDue(ctx)
+	got, err := svc.PriorRiders(ctx, "o0")
+	require.NoError(t, err)
+	require.Equal(t, []string{"r0"}, got)
+}
