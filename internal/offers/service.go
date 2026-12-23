@@ -56,6 +56,9 @@ func (s *Service) Offer(ctx context.Context, orderID, riderID string) (string, e
 			if pg.IsUniqueViolation(err) {
 				return ErrAlreadyOffered
 			}
+			if pg.IsForeignKeyViolation(err) {
+				return ErrNoCapacity // rider id unknown to Postgres (stale Redis entry)
+			}
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE riders SET reserved = reserved + 1
@@ -72,6 +75,7 @@ func (s *Service) Offer(ctx context.Context, orderID, riderID string) (string, e
 }
 
 // Accept assigns the order to the rider if the offer is still live by the DB clock.
+// It uses clock_timestamp(), not now(): the tx may have waited on the order lock past the deadline.
 // Repeating a successful accept by the same rider is a no-op success.
 func (s *Service) Accept(ctx context.Context, riderID, offerID string) (string, error) {
 	var orderID string
@@ -87,7 +91,7 @@ func (s *Service) Accept(ctx context.Context, riderID, offerID string) (string, 
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE offers SET status='ACCEPTED'
-			WHERE id=$1 AND rider_id=$2 AND status='PENDING' AND expires_at > now()`, offerID, riderID)
+			WHERE id=$1 AND rider_id=$2 AND status='PENDING' AND expires_at > clock_timestamp()`, offerID, riderID)
 		if err != nil {
 			return err
 		}
@@ -144,10 +148,12 @@ func (s *Service) ListPending(ctx context.Context, riderID string) ([]Pending, e
 	return out, err
 }
 
-// PriorRiders lists riders who already let this order's offer expire or rejected it.
+// PriorRiders lists riders who already let this order's offer expire or rejected it,
+// least recently offered first.
 func (s *Service) PriorRiders(ctx context.Context, orderID string) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT rider_id FROM offers
-		WHERE order_id=$1 AND status IN ('EXPIRED','REJECTED') ORDER BY rider_id`, orderID)
+	rows, err := s.pool.Query(ctx, `SELECT rider_id FROM offers
+		WHERE order_id=$1 AND status IN ('EXPIRED','REJECTED')
+		GROUP BY rider_id ORDER BY max(created_at), rider_id`, orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +177,7 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var errs []error
 	for _, d := range list {
 		err := pg.WithTx(ctx, s.pool, func(tx pg.Tx) error {
 			if _, err := tx.Exec(ctx, `SELECT 1 FROM orders WHERE id=$1 FOR UPDATE`, d.orderID); err != nil {
@@ -191,10 +198,10 @@ func (s *Service) ExpireDue(ctx context.Context) (int, error) {
 			return event(ctx, tx, d.orderID, "offer_expired", map[string]string{"rider": riderID, "offer": d.id})
 		})
 		if err != nil {
-			return n, err
+			errs = append(errs, err) // keep going: one bad row must not block the rest
 		}
 	}
-	return n, nil
+	return n, errors.Join(errs...)
 }
 
 // CancelForOrder frees any live offer of a cancelled order. Call it inside the tx that

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shoonya0/tomatolive/internal/httpx"
@@ -247,4 +248,28 @@ func TestPriorRidersListsExpiredAndRejected(t *testing.T) {
 	got, err := svc.PriorRiders(ctx, "o0")
 	require.NoError(t, err)
 	require.Equal(t, []string{"r0"}, got)
+}
+
+// Accept that began before the deadline but waited on the order lock past it must lose.
+func TestAcceptWaitingOnLockPastDeadlineLoses(t *testing.T) {
+	pool, svc := setup(t, 1, 1, 2)
+	id, _ := svc.Offer(ctx, "o0", "r0")
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	_, err = tx.Exec(ctx, `SELECT 1 FROM orders WHERE id='o0' FOR UPDATE`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE offers SET expires_at = now() + interval '300 milliseconds'`)
+	require.NoError(t, err)
+	res := make(chan error, 1)
+	go func() { _, err := svc.Accept(ctx, "r0", id); res <- err }()
+	time.Sleep(700 * time.Millisecond)
+	require.NoError(t, tx.Commit(ctx))
+	require.Equal(t, "OFFER_EXPIRED", apiCode(<-res))
+	mustInvariants(t, pool)
+}
+
+func TestGhostRiderIsNoCapacity(t *testing.T) {
+	_, svc := setup(t, 0, 1, 2)
+	_, err := svc.Offer(ctx, "o0", "nobody")
+	require.ErrorIs(t, err, offers.ErrNoCapacity)
 }

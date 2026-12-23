@@ -12,7 +12,7 @@ import (
 // A rider may only touch their own offers.
 func Register(rg *gin.RouterGroup, svc *Service) {
 	own := func(c *gin.Context) bool {
-		if p := auth.From(c); p.Role == auth.RoleRider && p.ID == c.Param("id") {
+		if p := auth.From(c); p != nil && p.Role == auth.RoleRider && p.ID == c.Param("id") {
 			return true
 		}
 		httpx.Fail(c, httpx.Forbidden("not your offers"))
