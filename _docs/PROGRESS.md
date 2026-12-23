@@ -16,7 +16,9 @@ Method: TDD (failing test first), code-review-graph for navigation and review.
 Design: see the approved plan summarized in ARCHITECTURE.md.
 
 ## State (2026-12-23)
-- main at c7a8bc5 (phases 0-1 merged). PR #5 (phase 2 payments) open, not merged; /security-review found no high-confidence issues.
-- Open questions for graders: exact POST /api/orders body; webhook `amount` unit (currently compared as major units to order total).
+- main at 1c5c6e7. Merged: phase 0 scaffold (#1), phase 1 auth+orders (#3), lean skills (#4), phase 2 payments (#5), CI workflow (#6).
+- CI (.github/workflows/ci.yml): gofmt, vet, build, `go test -race` against Postgres 16 + Redis 7 service containers on every PR and push to main. No CD yet (Fly.io in phase 8).
+- /security-review of phase 2: no high-confidence issues. Note: default webhook secret `whsec_aiopen_r2_test` is brief-mandated; set WEBHOOK_SECRET on any public deploy.
+- Open questions for graders: exact POST /api/orders body; webhook `amount` unit (currently compared as major units to the order total).
 - Next: phase 3 (feature/locations): Redis GEO ingest, 60 s offline sweeper, nearest query, eval riders into GEO.
 - Deferred review items: wasted INSERT on idempotent replay; valid token for unknown user returns 500 (FK 23503); cancel of READY order must release job/offers/reservation (phase 4).
