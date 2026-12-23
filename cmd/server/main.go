@@ -10,6 +10,7 @@ import (
 	"github.com/shoonya0/tomatolive/internal/evalhooks"
 	"github.com/shoonya0/tomatolive/internal/httpx"
 	"github.com/shoonya0/tomatolive/internal/orders"
+	"github.com/shoonya0/tomatolive/internal/payments"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 )
 
@@ -35,6 +36,7 @@ func main() {
 	api := r.Group("/api")
 	evalhooks.Register(api, pool, cfg.JWTSecret, cfg.EvalEnabled)
 	orders.Register(api.Group("", auth.Authenticate(cfg.JWTSecret, false)), orders.NewService(pool))
+	payments.Register(api, payments.NewService(pool), cfg.WebhookSecret)
 
 	log.Fatal(r.Run(cfg.Addr))
 }
