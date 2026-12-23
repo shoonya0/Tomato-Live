@@ -19,5 +19,12 @@ A ping is one pipelined Redis transaction (`GEOADD` + `ZADD GT` + `HSET`), no Po
 ## Queue and recovery
 READY inserts a `dispatch_jobs` row in the same tx as the status change. Workers lease jobs with `FOR UPDATE SKIP LOCKED` (lease = `run_at` pushed 10 s out, so a crashed worker's job is retried). No rider found: jittered 2 to 5 s backoff plus a `no_rider_available` event. Real errors count attempts and end as POISON after 10. The sweeper also re-queues any READY order that has no live offer and no queued job.
 
+## Review fixes (Opus architect + /code-review)
+- Candidates are filtered in Postgres (`online AND reserved<capacity`) and the Redis window widens (50, 200, 800, 3200), so full riders nearby never starve a free rider further out; riders unknown to Postgres are skipped.
+- Riders who already let the order expire are tried last, least recently offered first, so one unresponsive rider cannot capture an order.
+- Accept uses `clock_timestamp()`: a tx that waited on the order lock past the deadline still loses.
+- A POISON job holds the sweeper off for 60 s; job updates are guarded by `state='QUEUED'`; one failing expiry no longer blocks the rest or the requeue.
+- PICKED_UP needs an assigned rider (409 `NO_RIDER_ASSIGNED`).
+
 ## Known limits
 Worker and sweepers run inside the API process (single instance, no leader election). Redis candidates are hints: a stale one simply fails the Postgres reservation and the next candidate is tried.

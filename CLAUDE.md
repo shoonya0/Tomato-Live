@@ -6,7 +6,7 @@ Go + Gin, Postgres 16 (source of truth), Redis 7 (GEO, presence, pub/sub, rate l
 1. Postgres is the only source of truth for order status, assignment, offers and reservations. Never decide or answer from Redis or a cache. Redis candidates are hints that Postgres re-checks.
 2. Only `internal/offers` writes `offers` and `riders.reserved`. Release a reservation only for rows an `UPDATE ... WHERE status IN (...) RETURNING` actually changed. Never decrement unconditionally.
 3. Every state change is a conditional UPDATE (`WHERE status=$from`, plus `rider_id` where relevant) and checks RowsAffected. No read-then-write without `FOR UPDATE`.
-4. Correctness uses the DB clock: expiry, `run_at` and backoff use `now()` in SQL. Never pass `time.Now()` into offer or job comparisons.
+4. Correctness uses the DB clock: expiry, `run_at` and backoff use `now()` in SQL (accept uses `clock_timestamp()`, since its tx may wait on a lock past the deadline). Never pass `time.Now()` into offer or job comparisons.
 5. Lock order: orders by ascending id, then offers, then riders. No network I/O (Redis, LLM, HTTP) while holding row locks.
 6. Side effects inside the tx (`dispatch_jobs`, `order_events`, payment marks). External effects after commit (pub/sub publish, LLM). HTTP handlers never dispatch.
 7. Money is BIGINT minor units; compare as int64, no floats.

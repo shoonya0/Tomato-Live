@@ -152,6 +152,9 @@ func (s *Service) Transition(ctx context.Context, id, to string, a Actor) (*Orde
 		if !fsm.Allowed(cur.Status, to, a.Role) {
 			return httpx.Conflict("ILLEGAL_TRANSITION", cur.Status+" -> "+to+" is not allowed")
 		}
+		if to == fsm.PickedUp && cur.RiderID == nil {
+			return httpx.Conflict("NO_RIDER_ASSIGNED", "no rider has accepted this order yet")
+		}
 		if to == fsm.Accepted && !cur.Paid {
 			return httpx.Conflict("PAYMENT_REQUIRED", "order is not paid yet")
 		}

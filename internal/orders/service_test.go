@@ -212,3 +212,9 @@ func TestRiderCannotPickUpOthersOrder(t *testing.T) {
 	_, err := svc.Transition(ctx, "o1", "PICKED_UP", orders.Actor{ID: "rd1", Role: "rider"})
 	require.Equal(t, "NOT_FOUND", codeOf(t, err))
 }
+
+func TestPickUpRequiresAssignedRider(t *testing.T) {
+	svc, _ := orderSetup(t, "READY")
+	_, err := svc.Transition(ctx, "o1", "PICKED_UP", orders.Actor{ID: "adm", Role: "admin"})
+	require.Equal(t, "NO_RIDER_ASSIGNED", codeOf(t, err))
+}
