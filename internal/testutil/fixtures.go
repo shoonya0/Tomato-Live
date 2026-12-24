@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -47,4 +48,10 @@ func SeedOrder(t testing.TB, pool *pgxpool.Pool, id, status string, paid bool, r
 	}
 	exec(t, pool, `INSERT INTO orders(id, customer_id, restaurant_id, rider_id, status, total, paid, drop_lat, drop_lng)
 		VALUES ($1,$2,$3,$4,$5,1000,$6,35.01,139.01)`, id, "cust-"+id, "rest-"+id, rider, status, paid)
+}
+
+// SeedEvent inserts an order_events row that happened `ago` in the past.
+func SeedEvent(t testing.TB, pool *pgxpool.Pool, orderID, typ, data string, ago time.Duration) {
+	exec(t, pool, `INSERT INTO order_events(order_id, type, data, at)
+		VALUES ($1,$2,$3::jsonb, now() - make_interval(secs => $4))`, orderID, typ, data, ago.Seconds())
 }
