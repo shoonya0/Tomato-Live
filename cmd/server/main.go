@@ -17,6 +17,7 @@ import (
 	"github.com/shoonya0/tomatolive/internal/payments"
 	"github.com/shoonya0/tomatolive/internal/riders"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
+	"github.com/shoonya0/tomatolive/internal/tracking"
 )
 
 func main() {
@@ -49,19 +50,28 @@ func main() {
 		log.Fatal(err)
 	}
 	loc := riders.NewLocations(rdb, "")
+	pub := tracking.NewPublisher(rdb, "")
 	riderSvc := riders.NewService(pool, loc)
+	riderSvc.Notify = pub
 	go riderSvc.RunSweeper(ctx, time.Duration(cfg.RiderOfflineSeconds)*time.Second, 5*time.Second,
 		func(err error) { log.Printf("rider sweeper: %v", err) })
 
 	offerSvc := offers.NewService(pool, cfg.OfferTTLSeconds)
+	offerSvc.Notify = pub
 	go dispatch.New(pool, loc, offerSvc, dispatch.Options{}).Run(ctx, func(err error) { log.Printf("dispatch: %v", err) })
 
 	evalhooks.Register(api, pool, loc, cfg.JWTSecret, cfg.EvalEnabled)
 	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false))
-	orders.Register(authed, orders.NewService(pool))
+	orderSvc := orders.NewService(pool)
+	orderSvc.Notify = pub
+	orders.Register(authed, orderSvc)
 	riders.Register(authed, riderSvc)
 	offers.Register(authed, offerSvc)
-	payments.Register(api, payments.NewService(pool), cfg.WebhookSecret)
+	paySvc := payments.NewService(pool)
+	paySvc.Notify = pub
+	payments.Register(api, paySvc, cfg.WebhookSecret)
+	// SSE: EventSource cannot set headers, so this group alone also accepts ?token=.
+	tracking.Register(api.Group("", auth.Authenticate(cfg.JWTSecret, true)), pool, loc, rdb, "", 15*time.Second)
 
 	log.Fatal(r.Run(cfg.Addr))
 }

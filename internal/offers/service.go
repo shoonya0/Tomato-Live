@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shoonya0/tomatolive/internal/httpx"
+	"github.com/shoonya0/tomatolive/internal/notify"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 )
 
@@ -26,10 +27,11 @@ var (
 type Service struct {
 	pool       *pgxpool.Pool
 	ttlSeconds int
+	Notify     notify.Notifier // announces assignments after commit
 }
 
 func NewService(pool *pgxpool.Pool, ttlSeconds int) *Service {
-	return &Service{pool: pool, ttlSeconds: ttlSeconds}
+	return &Service{pool: pool, ttlSeconds: ttlSeconds, Notify: notify.Nop{}}
 }
 
 type Pending struct {
@@ -127,6 +129,9 @@ func (s *Service) Accept(ctx context.Context, riderID, offerID string) (string, 
 	})
 	if err != nil {
 		return "", err
+	}
+	if lost == nil {
+		s.Notify.OrderChanged(ctx, orderID)
 	}
 	return orderID, lost
 }

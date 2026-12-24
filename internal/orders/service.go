@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shoonya0/tomatolive/internal/httpx"
 	"github.com/shoonya0/tomatolive/internal/money"
+	"github.com/shoonya0/tomatolive/internal/notify"
 	"github.com/shoonya0/tomatolive/internal/offers"
 	"github.com/shoonya0/tomatolive/internal/orders/fsm"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
@@ -39,9 +40,12 @@ type CreateInput struct {
 
 type Actor struct{ ID, Role string }
 
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool   *pgxpool.Pool
+	Notify notify.Notifier // announces changes after commit
+}
 
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool, Notify: notify.Nop{}} }
 
 const orderCols = `id, status, total, paid, customer_id, restaurant_id, rider_id, drop_lat, drop_lng, created_at`
 
@@ -190,6 +194,9 @@ func (s *Service) Transition(ctx context.Context, id, to string, a Actor) (*Orde
 		out = o
 		return nil
 	})
+	if err == nil {
+		s.Notify.OrderChanged(ctx, id)
+	}
 	return out, err
 }
 
