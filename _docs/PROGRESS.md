@@ -6,7 +6,7 @@
 | 1 Auth + orders | feature/auth-orders | done: pg store, JWT roles, FSM, idempotent create, transitions, eval actors. Redis GEO for eval riders comes in phase 3 |
 | 2 Payments | feature/payments | done: HMAC verifier, idempotent webhook, auto-accept, amount check |
 | 3 Locations | feature/locations | done: haversine, Redis GEO+last-seen ingest (one pipeline), Nearest, 60 s offline sweeper, POST /riders/:id/location (self only), eval riders placed in GEO |
-| 4 Dispatch | feature/dispatch | todo |
+| 4 Dispatch | feature/dispatch | done: offers (reserve at offer time, accept with DB-clock expiry), leased SKIP LOCKED job worker, 1 s expiry/requeue sweeper, cancel/delivery release, invariants checker, e2e simulation. Opus architect review of the dispatch design still to do |
 | 5 Tracking | feature/tracking | todo |
 | 6 Support | feature/support | todo |
 | 7 Bonus | feature/bonus | todo |
@@ -20,5 +20,6 @@ Design: see the approved plan summarized in ARCHITECTURE.md.
 - CI (.github/workflows/ci.yml): gofmt, vet, build, `go test -race` against Postgres 16 + Redis 7 service containers on every PR and push to main. No CD yet (Fly.io in phase 8).
 - /security-review of phase 2: no high-confidence issues. Note: default webhook secret `whsec_aiopen_r2_test` is brief-mandated; set WEBHOOK_SECRET on any public deploy.
 - Open questions for graders: exact POST /api/orders body; webhook `amount` unit (currently compared as major units to the order total).
-- Next: phase 3 (feature/locations): Redis GEO ingest, 60 s offline sweeper, nearest query, eval riders into GEO.
-- Deferred review items: wasted INSERT on idempotent replay; valid token for unknown user returns 500 (FK 23503); cancel of READY order must release job/offers/reservation (phase 4).
+- Phase 3 merged (#8). Phase 4 on feature/dispatch (see DISPATCH.md).
+- Next: phase 5 (feature/tracking): SSE and ETA.
+- Deferred review items: wasted INSERT on idempotent replay; valid token for unknown user returns 500 (FK 23503).

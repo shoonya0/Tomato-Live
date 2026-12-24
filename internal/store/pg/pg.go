@@ -84,5 +84,6 @@ func pgCode(err error) string {
 	return ""
 }
 
-func IsUniqueViolation(err error) bool { return pgCode(err) == "23505" }
-func IsCheckViolation(err error) bool  { return pgCode(err) == "23514" }
+func IsUniqueViolation(err error) bool     { return pgCode(err) == "23505" }
+func IsForeignKeyViolation(err error) bool { return pgCode(err) == "23503" }
+func IsCheckViolation(err error) bool      { return pgCode(err) == "23514" }

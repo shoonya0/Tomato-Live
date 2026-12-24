@@ -10,3 +10,11 @@
 | 2026-12-23 | signature + webhook tests (forged, stale, future, missing, mismatch) | all rejected, none recorded |
 | 2026-12-23 | riders tests: nearest order, sweep >60 s, first-ping flag, self-only ping, 404 ghost rider | pass under -race |
 | 2026-12-23 | live smoke: eval rider, ping, foreign ping, GEOSEARCH | 204, 403, rider found in riders:geo |
+| 2026-12-23 | TestParallelOffersOneOrderOneLiveOffer (50 riders race for one order) | 1 live offer |
+| 2026-12-23 | TestParallelOffersRespectCapacity (10 orders, 1 rider, capacity 2) | exactly 2 offers, reserved=2 |
+| 2026-12-23 | TestLateAcceptIsRejectedByDBClock / AfterSweeper | 409 OFFER_EXPIRED, order stays unassigned |
+| 2026-12-23 | TestParallelExpireReleasesOnce (8 sweepers, 3 offers) | released once each, reserved=0 |
+| 2026-12-23 | TestAcceptVsExpireVsCancelRace (20 rounds) | invariants hold every round |
+| 2026-12-23 | TestParallelDispatchersNeverDoubleOffer (6 dispatchers, 40 orders) | 40 orders, 1 offer each |
+| 2026-12-23 | TestSimulationNoDoubleAssignment (3 dispatchers, 40 riders, 120 orders, 1/3 offers ignored), 6 runs under -race | all DELIVERED, invariants hold |
+| 2026-12-23 | live smoke: webhook, ACCEPTED, READY, GET offers, accept twice | only nearest rider sees the offer; accept 200 then 200 (idempotent) |

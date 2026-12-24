@@ -2,6 +2,9 @@ package orders_test
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shoonya0/tomatolive/internal/invariants"
+	"github.com/shoonya0/tomatolive/internal/offers"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -158,4 +161,60 @@ func TestCustomerCancelOnlyOwnAndOnlyBeforeAccept(t *testing.T) {
 	testutil.SeedOrder(t, pool, "o2", "ACCEPTED", true, "")
 	_, err = svc.Transition(ctx, "o2", "CANCELLED", orders.Actor{ID: "cust-o2", Role: "customer"})
 	require.Equal(t, "ILLEGAL_TRANSITION", codeOf(t, err))
+}
+
+func orderSetup(t *testing.T, status string) (*orders.Service, *pgxpool.Pool) {
+	pool := testutil.NewDB(t)
+	testutil.SeedRider(t, pool, "rd1", 2)
+	testutil.SeedOrder(t, pool, "o1", status, true, "")
+	return orders.NewService(pool), pool
+}
+
+func TestCancelFromReadyCancelsJobAndOffer(t *testing.T) {
+	svc, pool := orderSetup(t, "ACCEPTED")
+	_, err := svc.Transition(ctx, "o1", "READY", orders.Actor{ID: "rest-o1", Role: "restaurant"})
+	require.NoError(t, err)
+	off := offers.NewService(pool, 30)
+	_, err = off.Offer(ctx, "o1", "rd1")
+	require.NoError(t, err)
+	_, err = svc.Transition(ctx, "o1", "CANCELLED", orders.Actor{ID: "rest-o1", Role: "restaurant"})
+	require.NoError(t, err)
+	var reserved, queued int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT reserved FROM riders WHERE id='rd1'`).Scan(&reserved))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM dispatch_jobs WHERE state='QUEUED'`).Scan(&queued))
+	require.Equal(t, 0, reserved)
+	require.Equal(t, 0, queued)
+	require.NoError(t, invariants.Check(ctx, pool))
+}
+
+func TestDeliveredReleasesRiderSlot(t *testing.T) {
+	svc, pool := orderSetup(t, "READY")
+	off := offers.NewService(pool, 30)
+	id, err := off.Offer(ctx, "o1", "rd1")
+	require.NoError(t, err)
+	_, err = off.Accept(ctx, "rd1", id)
+	require.NoError(t, err)
+	rider := orders.Actor{ID: "rd1", Role: "rider"}
+	_, err = svc.Transition(ctx, "o1", "PICKED_UP", rider)
+	require.NoError(t, err)
+	var reserved int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT reserved FROM riders WHERE id='rd1'`).Scan(&reserved))
+	require.Equal(t, 1, reserved) // still carrying it
+	_, err = svc.Transition(ctx, "o1", "DELIVERED", rider)
+	require.NoError(t, err)
+	require.NoError(t, pool.QueryRow(ctx, `SELECT reserved FROM riders WHERE id='rd1'`).Scan(&reserved))
+	require.Equal(t, 0, reserved)
+	require.NoError(t, invariants.Check(ctx, pool))
+}
+
+func TestRiderCannotPickUpOthersOrder(t *testing.T) {
+	svc, _ := orderSetup(t, "READY")
+	_, err := svc.Transition(ctx, "o1", "PICKED_UP", orders.Actor{ID: "rd1", Role: "rider"})
+	require.Equal(t, "NOT_FOUND", codeOf(t, err))
+}
+
+func TestPickUpRequiresAssignedRider(t *testing.T) {
+	svc, _ := orderSetup(t, "READY")
+	_, err := svc.Transition(ctx, "o1", "PICKED_UP", orders.Actor{ID: "adm", Role: "admin"})
+	require.Equal(t, "NO_RIDER_ASSIGNED", codeOf(t, err))
 }

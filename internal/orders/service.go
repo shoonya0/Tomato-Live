@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shoonya0/tomatolive/internal/httpx"
 	"github.com/shoonya0/tomatolive/internal/money"
+	"github.com/shoonya0/tomatolive/internal/offers"
 	"github.com/shoonya0/tomatolive/internal/orders/fsm"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 )
@@ -151,6 +152,9 @@ func (s *Service) Transition(ctx context.Context, id, to string, a Actor) (*Orde
 		if !fsm.Allowed(cur.Status, to, a.Role) {
 			return httpx.Conflict("ILLEGAL_TRANSITION", cur.Status+" -> "+to+" is not allowed")
 		}
+		if to == fsm.PickedUp && cur.RiderID == nil {
+			return httpx.Conflict("NO_RIDER_ASSIGNED", "no rider has accepted this order yet")
+		}
 		if to == fsm.Accepted && !cur.Paid {
 			return httpx.Conflict("PAYMENT_REQUIRED", "order is not paid yet")
 		}
@@ -166,6 +170,20 @@ func (s *Service) Transition(ctx context.Context, id, to string, a Actor) (*Orde
 		if to == fsm.Ready {
 			if _, err := tx.Exec(ctx, `INSERT INTO dispatch_jobs(order_id) VALUES ($1)
 				ON CONFLICT (order_id) WHERE state='QUEUED' DO NOTHING`, id); err != nil {
+				return err
+			}
+		}
+		switch to {
+		case fsm.Cancelled:
+			// Cancel from READY must stop dispatch: drop the queued job and free any offer.
+			if _, err := tx.Exec(ctx, `UPDATE dispatch_jobs SET state='DONE' WHERE order_id=$1 AND state='QUEUED'`, id); err != nil {
+				return err
+			}
+			if err := offers.CancelForOrder(ctx, tx, id); err != nil {
+				return err
+			}
+		case fsm.Delivered:
+			if err := offers.Complete(ctx, tx, id); err != nil {
 				return err
 			}
 		}
