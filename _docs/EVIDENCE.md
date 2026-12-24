@@ -19,3 +19,4 @@
 | 2026-12-23 | TestSimulationNoDoubleAssignment (3 dispatchers, 40 riders, 120 orders, 1/3 offers ignored), 6 runs under -race | all DELIVERED, invariants hold |
 | 2026-12-23 | live smoke: webhook, ACCEPTED, READY, GET offers, accept twice | only nearest rider sees the offer; accept 200 then 200 (idempotent) |
 - Phase 5: `go test -race ./internal/tracking` covers auth/ownership (401/404), snapshot then live status+location events, rider assigned later, heartbeat, stream end on DELIVERED, and real services announcing through the Notifier. Full suite green under -race.
+- Phase 6: `go test -race ./internal/support` covers tree consistency, a 20-question routing table (grader phrasings plus traps), a classifier table (all five reasons, on time, unclassified, delivered, cancelled), FAQ search/refusal, order isolation (foreign order == missing order), no rider id in answers, no paraphraser call on refusal/FAQ/menu, and the admin summary.
