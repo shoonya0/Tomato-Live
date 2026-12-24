@@ -17,6 +17,7 @@ import (
 	"github.com/shoonya0/tomatolive/internal/payments"
 	"github.com/shoonya0/tomatolive/internal/riders"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
+	"github.com/shoonya0/tomatolive/internal/support"
 	"github.com/shoonya0/tomatolive/internal/tracking"
 )
 
@@ -65,6 +66,7 @@ func main() {
 	orderSvc := orders.NewService(pool)
 	orderSvc.Notify = pub
 	orders.Register(authed, orderSvc)
+	support.Register(authed, support.NewService(support.NewTools(pool, orderSvc, loc)))
 	riders.Register(authed, riderSvc)
 	offers.Register(authed, offerSvc)
 	paySvc := payments.NewService(pool)
