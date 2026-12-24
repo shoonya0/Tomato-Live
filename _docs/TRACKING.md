@@ -17,3 +17,9 @@ The stream ends after DELIVERED or CANCELLED. No `Last-Event-ID` replay: pub/sub
 `tracking.ETASeconds`: before pickup, rider to restaurant plus restaurant to customer; after pickup, rider to customer. Haversine x 1.3 road factor at 20 km/h. No rider or a finished order gives no ETA (the field is omitted rather than guessed).
 
 Known limit: straight-line distance, not routing. Good enough for a one-city dispatch demo; a routing engine would replace `legSeconds`.
+
+## Review fixes
+- Authorization runs before a Redis connection is taken; the subscription wait has a 5 s limit.
+- When the rider changes, the stream unsubscribes from the old rider and ignores late messages from it. Access is re-checked on every `status`; a party who lost the order is disconnected.
+- Publishes are detached from the request context (2 s limit), so a client disconnect after commit cannot drop an announcement. A ping is published only after it was accepted.
+- `?token=` puts the JWT in the URL. The server does not log request URLs (no access logger), but a proxy might: strip `token` from proxy logs, or move to a short-lived stream token if that matters. Known limit: a stream is not cut at the JWT's `exp`, and there is no per-user stream cap.

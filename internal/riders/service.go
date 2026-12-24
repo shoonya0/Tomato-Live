@@ -26,8 +26,8 @@ func (s *Service) Ping(ctx context.Context, id string, lat, lng float64, at time
 	if err != nil {
 		return err
 	}
-	s.Notify.RiderMoved(ctx, id, lat, lng)
 	if !first {
+		s.Notify.RiderMoved(ctx, id, lat, lng)
 		return nil
 	}
 	tag, err := s.pool.Exec(ctx, `UPDATE riders SET online=true WHERE id=$1`, id)
@@ -39,6 +39,7 @@ func (s *Service) Ping(ctx context.Context, id string, lat, lng float64, at time
 		}
 		return httpx.NotFound("rider not found")
 	}
+	s.Notify.RiderMoved(ctx, id, lat, lng)
 	return nil
 }
 

@@ -200,3 +200,34 @@ func TestServicesAnnounceToTheStream(t *testing.T) {
 	require.NoError(t, rsvc.Ping(context.Background(), "r1", 35.004, 139.0, time.Now()))
 	require.Contains(t, next(t, ch, "location "), `"lat":35.004`)
 }
+
+func TestTrackStopsFollowingOldRiderAndClosesWhenAccessLost(t *testing.T) {
+	e := newEnv(t)
+	testutil.SeedRider(t, e.pool, "rA", 2)
+	testutil.SeedRider(t, e.pool, "rB", 2)
+	testutil.SeedOrder(t, e.pool, "o1", "ACCEPTED", true, "rA")
+	ctx := context.Background()
+	_, ch := e.open(t, "o1", tok(t, "cust-o1", "customer"), false)
+	next(t, ch, "snapshot ")
+
+	_, err := e.pool.Exec(ctx, `UPDATE orders SET rider_id='rB' WHERE id='o1'`)
+	require.NoError(t, err)
+	e.pub.OrderChanged(ctx, "o1")
+	next(t, ch, "status ")
+	e.pub.RiderMoved(ctx, "rA", 1, 1) // old rider: must not reach the customer
+	e.pub.RiderMoved(ctx, "rB", 35.002, 139.0)
+	require.Contains(t, next(t, ch, "location "), `"lat":35.002`)
+
+	// a rider who lost the order loses the stream on the next status
+	_, ch2 := e.open(t, "o1", tok(t, "rB", "rider"), false)
+	next(t, ch2, "snapshot ")
+	_, err = e.pool.Exec(ctx, `UPDATE orders SET rider_id='rA' WHERE id='o1'`)
+	require.NoError(t, err)
+	e.pub.OrderChanged(ctx, "o1")
+	select {
+	case l, ok := <-ch2:
+		require.False(t, ok, "stream should close, got %q", l)
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream stayed open for a rider who lost the order")
+	}
+}

@@ -78,20 +78,27 @@ func (w *watcher) serve(c *gin.Context, heartbeat time.Duration) {
 	p := auth.From(c)
 	id := c.Param("id")
 
-	// Subscribe before the snapshot so no change falls between the two.
-	ps := w.rdb.Subscribe(ctx, orderChannel(w.prefix, id))
-	defer ps.Close()
-	if _, err := ps.Receive(ctx); err != nil { // wait for the subscription to be confirmed
-		httpx.Fail(c, err)
-		return
-	}
+	actor := orders.Actor{ID: p.ID, Role: p.Role}
+	// Authorize before holding a Redis connection for this caller.
 	v, err := w.load(ctx, id)
+	if err == nil && !orders.CanView(&v.order, actor) {
+		err = httpx.NotFound("order not found")
+	}
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
-	if !orders.CanView(&v.order, orders.Actor{ID: p.ID, Role: p.Role}) {
-		httpx.Fail(c, httpx.NotFound("order not found"))
+	// Subscribe, then re-read, so no change falls between the snapshot and the subscription.
+	ps := w.rdb.Subscribe(ctx, orderChannel(w.prefix, id))
+	defer ps.Close()
+	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	_, err = ps.Receive(rctx) // waits for the subscription to be confirmed
+	cancel()
+	if err == nil {
+		v, err = w.load(ctx, id)
+	}
+	if err != nil {
+		httpx.Fail(c, err)
 		return
 	}
 
@@ -109,7 +116,11 @@ func (w *watcher) serve(c *gin.Context, heartbeat time.Duration) {
 		if v.order.RiderID == nil || *v.order.RiderID == watching {
 			return
 		}
+		if watching != "" {
+			_ = ps.Unsubscribe(ctx, riderChannel(w.prefix, watching))
+		}
 		watching = *v.order.RiderID
+		rider = nil
 		_ = ps.Subscribe(ctx, riderChannel(w.prefix, watching))
 		if pt, ok, _ := w.loc.Last(ctx, watching); ok {
 			rider = &Point{pt.Lat, pt.Lng}
@@ -141,12 +152,18 @@ func (w *watcher) serve(c *gin.Context, heartbeat time.Duration) {
 					return
 				}
 				v = nv
+				if !orders.CanView(&v.order, actor) {
+					return // access was lost (for example the order moved to another rider)
+				}
 				follow()
 				send(c.Writer, flush, "status", v.snap(rider))
 				if terminal(v.order.Status) {
 					return
 				}
 				continue
+			}
+			if watching == "" || m.Channel != riderChannel(w.prefix, watching) {
+				continue // a late message from a rider we no longer follow
 			}
 			var pt Point
 			if json.Unmarshal([]byte(m.Payload), &pt) != nil {
