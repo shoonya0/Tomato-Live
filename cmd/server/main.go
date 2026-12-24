@@ -15,6 +15,7 @@ import (
 	"github.com/shoonya0/tomatolive/internal/offers"
 	"github.com/shoonya0/tomatolive/internal/orders"
 	"github.com/shoonya0/tomatolive/internal/payments"
+	"github.com/shoonya0/tomatolive/internal/ratelimit"
 	"github.com/shoonya0/tomatolive/internal/riders"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 	"github.com/shoonya0/tomatolive/internal/support"
@@ -62,13 +63,17 @@ func main() {
 	go dispatch.New(pool, loc, offerSvc, dispatch.Options{}).Run(ctx, func(err error) { log.Printf("dispatch: %v", err) })
 
 	evalhooks.Register(api, pool, loc, cfg.JWTSecret, cfg.EvalEnabled)
-	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false))
+	limiter := ratelimit.New(rdb, "")
+	// Generous per-user bucket (riders ping often); a tight one for support/admin.
+	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false),
+		limiter.Middleware("api", cfg.RateBurst, cfg.RatePerSec))
+	strict := authed.Group("", limiter.Middleware("support", 10, 0.5))
 	orderSvc := orders.NewService(pool)
 	orderSvc.Notify = pub
 	orders.Register(authed, orderSvc)
 	supportSvc := support.NewService(support.NewTools(pool, orderSvc, loc))
-	support.Register(authed, supportSvc)
-	support.RegisterAdmin(authed, supportSvc)
+	support.Register(strict, supportSvc)
+	support.RegisterAdmin(strict, supportSvc)
 	riders.Register(authed, riderSvc)
 	offers.Register(authed, offerSvc)
 	paySvc := payments.NewService(pool)

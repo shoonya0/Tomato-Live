@@ -16,6 +16,8 @@ type Config struct {
 	EvalEnabled         bool
 	OfferTTLSeconds     int
 	RiderOfflineSeconds int
+	RateBurst           int
+	RatePerSec          float64
 }
 
 func Load() (*Config, error) {
@@ -28,6 +30,8 @@ func Load() (*Config, error) {
 		EvalEnabled:         get("EVAL_ENABLED", "false") == "true",
 		OfferTTLSeconds:     getInt("OFFER_TTL_SECONDS", 30),
 		RiderOfflineSeconds: getInt("RIDER_OFFLINE_SECONDS", 60),
+		RateBurst:           getInt("RATE_BURST", 120),
+		RatePerSec:          float64(getInt("RATE_PER_SEC", 60)),
 	}
 	if c.JWTSecret == "" {
 		return nil, errors.New("JWT_SECRET is required")
