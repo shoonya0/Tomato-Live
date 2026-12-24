@@ -6,21 +6,29 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shoonya0/tomatolive/internal/httpx"
+	"github.com/shoonya0/tomatolive/internal/notify"
 )
 
 type Service struct {
-	pool *pgxpool.Pool
-	loc  *Locations
+	pool   *pgxpool.Pool
+	loc    *Locations
+	Notify notify.Notifier // announces moves to order watchers
 }
 
-func NewService(pool *pgxpool.Pool, loc *Locations) *Service { return &Service{pool, loc} }
+func NewService(pool *pgxpool.Pool, loc *Locations) *Service {
+	return &Service{pool: pool, loc: loc, Notify: notify.Nop{}}
+}
 
 // Ping stores a location. Postgres is touched only on a rider's first ping after being
 // offline, so steady-state pings cost one Redis round trip and no SQL.
 func (s *Service) Ping(ctx context.Context, id string, lat, lng float64, at time.Time) error {
 	first, err := s.loc.Update(ctx, id, lat, lng, at)
-	if err != nil || !first {
+	if err != nil {
 		return err
+	}
+	if !first {
+		s.Notify.RiderMoved(ctx, id, lat, lng)
+		return nil
 	}
 	tag, err := s.pool.Exec(ctx, `UPDATE riders SET online=true WHERE id=$1`, id)
 	if err != nil || tag.RowsAffected() == 0 {
@@ -31,6 +39,7 @@ func (s *Service) Ping(ctx context.Context, id string, lat, lng float64, at time
 		}
 		return httpx.NotFound("rider not found")
 	}
+	s.Notify.RiderMoved(ctx, id, lat, lng)
 	return nil
 }
 

@@ -18,3 +18,4 @@
 | 2026-12-23 | TestParallelDispatchersNeverDoubleOffer (6 dispatchers, 40 orders) | 40 orders, 1 offer each |
 | 2026-12-23 | TestSimulationNoDoubleAssignment (3 dispatchers, 40 riders, 120 orders, 1/3 offers ignored), 6 runs under -race | all DELIVERED, invariants hold |
 | 2026-12-23 | live smoke: webhook, ACCEPTED, READY, GET offers, accept twice | only nearest rider sees the offer; accept 200 then 200 (idempotent) |
+- Phase 5: `go test -race ./internal/tracking` covers auth/ownership (401/404), snapshot then live status+location events, rider assigned later, heartbeat, stream end on DELIVERED, and real services announcing through the Notifier. Full suite green under -race.

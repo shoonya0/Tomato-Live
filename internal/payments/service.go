@@ -10,12 +10,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shoonya0/tomatolive/internal/httpx"
 	"github.com/shoonya0/tomatolive/internal/money"
+	"github.com/shoonya0/tomatolive/internal/notify"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 )
 
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool   *pgxpool.Pool
+	Notify notify.Notifier // announces changes after commit
+}
 
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool, Notify: notify.Nop{}} }
 
 // Apply records a successful payment once per event id. It returns applied=false for a
 // duplicate event (no side effects). An unknown order or an amount that differs from the
@@ -60,5 +64,8 @@ func (s *Service) Apply(ctx context.Context, eventID, orderID string, amount mon
 		_, err = tx.Exec(ctx, `INSERT INTO order_events(order_id, type, data) VALUES ($1,'status',$2)`, orderID, data)
 		return err
 	})
+	if applied && err == nil {
+		s.Notify.OrderChanged(ctx, orderID)
+	}
 	return applied && err == nil, err
 }
