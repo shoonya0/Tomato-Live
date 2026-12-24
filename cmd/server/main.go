@@ -66,7 +66,9 @@ func main() {
 	orderSvc := orders.NewService(pool)
 	orderSvc.Notify = pub
 	orders.Register(authed, orderSvc)
-	support.Register(authed, support.NewService(support.NewTools(pool, orderSvc, loc)))
+	supportSvc := support.NewService(support.NewTools(pool, orderSvc, loc))
+	support.Register(authed, supportSvc)
+	support.RegisterAdmin(authed, supportSvc)
 	riders.Register(authed, riderSvc)
 	offers.Register(authed, offerSvc)
 	paySvc := payments.NewService(pool)
