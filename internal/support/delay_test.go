@@ -70,3 +70,12 @@ func TestClassifyReportsElapsedAndBudget(t *testing.T) {
 	assert.Equal(t, 12, d.ElapsedSeconds)
 	assert.Equal(t, 30, d.BudgetSeconds)
 }
+
+func TestLateTextWording(t *testing.T) {
+	prep := Delay{Late: true, Reason: ReasonPrep, Stage: "preparation", ElapsedSeconds: 1500, BudgetSeconds: 1200}
+	assert.Contains(t, lateText("PLACED", prep), "has not accepted it yet")
+	assert.Contains(t, lateText("ACCEPTED", prep), "prepare it")
+	slow := Delay{Late: true, Reason: ReasonRiderSlow, Stage: "delivery", ElapsedSeconds: 2400, BudgetSeconds: 1800}
+	assert.Contains(t, lateText("DELIVERED", slow), "It was late")
+	assert.Contains(t, lateText("PICKED_UP", slow), "running late")
+}
