@@ -5,6 +5,7 @@ package ratelimit
 
 import (
 	"context"
+	"log"
 	"math"
 	"strconv"
 	"time"
@@ -64,7 +65,12 @@ func (l *Limiter) Middleware(name string, capacity int, perSec float64) gin.Hand
 			who = p.ID
 		}
 		ok, retry, err := l.Allow(c.Request.Context(), name+":"+who, capacity, perSec)
-		if err != nil || ok {
+		if err != nil {
+			log.Printf("ratelimit %s: %v (allowing)", name, err)
+			c.Next()
+			return
+		}
+		if ok {
 			c.Next()
 			return
 		}

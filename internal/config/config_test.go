@@ -33,3 +33,15 @@ func TestOverrides(t *testing.T) {
 	require.True(t, c.EvalEnabled)
 	require.Equal(t, 5, c.OfferTTLSeconds)
 }
+
+func TestRateLimitConfig(t *testing.T) {
+	t.Setenv("JWT_SECRET", "s")
+	t.Setenv("RATE_PER_SEC", "0.5")
+	c, err := config.Load()
+	require.NoError(t, err)
+	require.Equal(t, 0.5, c.RatePerSec)
+
+	t.Setenv("RATE_PER_SEC", "0")
+	_, err = config.Load()
+	require.Error(t, err, "a zero rate would disable the limiter")
+}

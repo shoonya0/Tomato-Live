@@ -31,7 +31,10 @@ func Load() (*Config, error) {
 		OfferTTLSeconds:     getInt("OFFER_TTL_SECONDS", 30),
 		RiderOfflineSeconds: getInt("RIDER_OFFLINE_SECONDS", 60),
 		RateBurst:           getInt("RATE_BURST", 120),
-		RatePerSec:          float64(getInt("RATE_PER_SEC", 60)),
+		RatePerSec:          getFloat("RATE_PER_SEC", 60),
+	}
+	if c.RateBurst < 1 || c.RatePerSec <= 0 {
+		return nil, errors.New("RATE_BURST must be >= 1 and RATE_PER_SEC > 0")
 	}
 	if c.JWTSecret == "" {
 		return nil, errors.New("JWT_SECRET is required")
@@ -48,6 +51,13 @@ func get(k, def string) string {
 
 func getInt(k string, def int) int {
 	if v, err := strconv.Atoi(os.Getenv(k)); err == nil {
+		return v
+	}
+	return def
+}
+
+func getFloat(k string, def float64) float64 {
+	if v, err := strconv.ParseFloat(os.Getenv(k), 64); err == nil {
 		return v
 	}
 	return def

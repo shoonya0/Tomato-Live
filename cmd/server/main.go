@@ -37,6 +37,7 @@ func main() {
 	}
 
 	r := gin.New()
+	_ = r.SetTrustedProxies(nil) // X-Forwarded-For must not pick the rate-limit bucket
 	r.Use(gin.Recovery(), httpx.RequestID(), httpx.ErrorHandler())
 	r.NoRoute(func(c *gin.Context) { httpx.Fail(c, httpx.NotFound("route not found")) })
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
@@ -64,6 +65,7 @@ func main() {
 
 	evalhooks.Register(api, pool, loc, cfg.JWTSecret, cfg.EvalEnabled)
 	limiter := ratelimit.New(rdb, "")
+	api.Use(limiter.Middleware("ip", 300, 100)) // before auth: bad-token floods are throttled too
 	// Generous per-user bucket (riders ping often); a tight one for support/admin.
 	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false),
 		limiter.Middleware("api", cfg.RateBurst, cfg.RatePerSec))
