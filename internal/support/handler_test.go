@@ -42,7 +42,9 @@ func newAPI(t *testing.T) *api {
 	svc.Para = a.para
 	r := gin.New()
 	r.Use(httpx.RequestID(), httpx.ErrorHandler())
-	support.Register(r.Group("/api", auth.Authenticate("s", false)), svc)
+	g := r.Group("/api", auth.Authenticate("s", false))
+	support.Register(g, svc)
+	support.RegisterAdmin(g, svc)
 	a.r = r
 	testutil.SeedOrder(t, pool, "o1", "READY", true, "")
 	testutil.SeedEvent(t, pool, "o1", "status", `{"to":"READY"}`, 100*time.Second)
@@ -139,4 +141,37 @@ func TestAskIsolationAndValidation(t *testing.T) {
 		require.Equal(t, 400, code, body)
 		require.Equal(t, "VALIDATION_ERROR", out["error"].(map[string]any)["code"])
 	}
+}
+
+func TestAdminDelaySummary(t *testing.T) {
+	a := newAPI(t)
+	get := func(user, role, q string) (int, map[string]any) {
+		req := httptest.NewRequest(http.MethodGet, "/api/admin/delays"+q, nil)
+		if user != "" {
+			tok, _ := auth.Issue("s", user, role, time.Minute)
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		w := httptest.NewRecorder()
+		a.r.ServeHTTP(w, req)
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	code, _ := get("cust-o1", "customer", "")
+	require.Equal(t, 403, code)
+	code, _ = get("", "", "")
+	require.Equal(t, 401, code)
+	code, _ = get("admin1", "admin", "?minutes=0")
+	require.Equal(t, 400, code)
+
+	code, out := get("admin1", "admin", "?minutes=1")
+	require.Equal(t, 200, code)
+	// o1 was created "now" and is still active; it waited 100 s with a no_rider event.
+	require.EqualValues(t, 1, out["orders_checked"])
+	require.EqualValues(t, 1, out["delayed"])
+	reasons := out["reasons"].(map[string]any)
+	require.Len(t, reasons, 5, "all five keys, zeros included")
+	require.EqualValues(t, 1, reasons["no_rider_available"])
+	worst := out["worst"].([]any)
+	require.Equal(t, "o1", worst[0].(map[string]any)["order_id"])
 }

@@ -73,9 +73,13 @@ func (t *Tools) GetRiderETA(ctx context.Context, v *OrderView) (int, bool) {
 // clock in one statement, so a why_late answer never mixes two snapshots.
 // It returns counts, never raw event data (which holds rider ids).
 func (t *Tools) GetOrderEvents(ctx context.Context, v *OrderView) (Facts, error) {
-	f := Facts{}
-	err := t.pool.QueryRow(ctx, `
-SELECT now(), o.status, o.created_at,
+	_, f, err := scanFacts(t.pool.QueryRow(ctx, factsSQL+` WHERE o.id=$1`, v.o.ID))
+	return f, err
+}
+
+// factsSQL is shared by the single-order tool and the ops summary.
+const factsSQL = `
+SELECT o.id, now(), o.status, o.created_at,
   (SELECT min(received_at) FROM payment_events WHERE order_id=o.id),
   (SELECT min(at) FROM order_events WHERE order_id=o.id AND type='status' AND data->>'to'='READY'),
   (SELECT min(at) FROM order_events WHERE order_id=o.id AND type='assigned'),
@@ -85,10 +89,15 @@ SELECT now(), o.status, o.created_at,
   EXISTS (SELECT 1 FROM order_events WHERE order_id=o.id AND type='no_rider_available'),
   (SELECT count(*) FROM offers WHERE order_id=o.id AND status='EXPIRED'),
   (SELECT COALESCE(sum(GREATEST(extract(epoch FROM expires_at - created_at),0)),0) FROM offers WHERE order_id=o.id AND status='EXPIRED')
-FROM orders o WHERE o.id=$1`, v.o.ID).Scan(&f.Now, &f.Status, &f.Created,
+FROM orders o`
+
+func scanFacts(row pgx.Row) (string, Facts, error) {
+	var id string
+	var f Facts
+	err := row.Scan(&id, &f.Now, &f.Status, &f.Created,
 		&f.Paid, &f.Ready, &f.Assigned, &f.PickedUp, &f.Delivered, &f.Cancelled,
 		&f.NoRider, &f.ExpiredOffers, &f.ExpiredOfferSecs)
-	return f, err
+	return id, f, err
 }
 
 // Answer is a rendered reply. ToolsUsed lists the lookups that produced it.
