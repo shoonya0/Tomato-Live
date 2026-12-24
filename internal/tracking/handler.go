@@ -1,0 +1,164 @@
+package tracking
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+	"github.com/shoonya0/tomatolive/internal/auth"
+	"github.com/shoonya0/tomatolive/internal/httpx"
+	"github.com/shoonya0/tomatolive/internal/orders"
+	"github.com/shoonya0/tomatolive/internal/riders"
+)
+
+type snapshot struct {
+	OrderID    string  `json:"order_id"`
+	Status     string  `json:"status"`
+	RiderID    *string `json:"rider_id"`
+	Rider      *Point  `json:"rider,omitempty"`
+	ETASeconds *int    `json:"eta_seconds,omitempty"`
+}
+
+type view struct {
+	order      orders.Order
+	rest, drop Point
+}
+
+type watcher struct {
+	pool   *pgxpool.Pool
+	loc    *riders.Locations
+	rdb    *redis.Client
+	prefix string
+}
+
+// Register mounts GET /orders/:id/track. rg must authenticate (and may allow ?token=,
+// since EventSource cannot set headers). Only the order's own parties may watch.
+func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, rdb *redis.Client, prefix string, heartbeat time.Duration) {
+	w := &watcher{pool, loc, rdb, prefix}
+	rg.GET("/orders/:id/track", func(c *gin.Context) { w.serve(c, heartbeat) })
+}
+
+func (w *watcher) load(ctx context.Context, id string) (*view, error) {
+	var v view
+	o := &v.order
+	err := w.pool.QueryRow(ctx, `SELECT o.id, o.status, o.customer_id, o.restaurant_id, o.rider_id, o.drop_lat, o.drop_lng, r.lat, r.lng
+		FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id=$1`, id).
+		Scan(&o.ID, &o.Status, &o.CustomerID, &o.RestaurantID, &o.RiderID, &v.drop.Lat, &v.drop.Lng, &v.rest.Lat, &v.rest.Lng)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, httpx.NotFound("order not found")
+	}
+	return &v, err
+}
+
+func (v *view) snap(rider *Point) snapshot {
+	s := snapshot{OrderID: v.order.ID, Status: v.order.Status, RiderID: v.order.RiderID, Rider: rider}
+	if eta, ok := ETASeconds(v.order.Status, rider, v.rest, v.drop); ok {
+		s.ETASeconds = &eta
+	}
+	return s
+}
+
+func terminal(status string) bool { return status == "DELIVERED" || status == "CANCELLED" }
+
+func send(wr io.Writer, f func(), event string, v any) {
+	b, _ := json.Marshal(v)
+	fmt.Fprintf(wr, "event: %s\ndata: %s\n\n", event, b)
+	f()
+}
+
+func (w *watcher) serve(c *gin.Context, heartbeat time.Duration) {
+	ctx := c.Request.Context()
+	p := auth.From(c)
+	id := c.Param("id")
+
+	// Subscribe before the snapshot so no change falls between the two.
+	ps := w.rdb.Subscribe(ctx, orderChannel(w.prefix, id))
+	defer ps.Close()
+	if _, err := ps.Receive(ctx); err != nil { // wait for the subscription to be confirmed
+		httpx.Fail(c, err)
+		return
+	}
+	v, err := w.load(ctx, id)
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if !orders.CanView(&v.order, orders.Actor{ID: p.ID, Role: p.Role}) {
+		httpx.Fail(c, httpx.NotFound("order not found"))
+		return
+	}
+
+	h := c.Writer.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("Connection", "keep-alive")
+	h.Set("X-Accel-Buffering", "no")
+	c.Status(200)
+	flush := c.Writer.Flush
+
+	var rider *Point
+	var watching string // rider whose movements we follow
+	follow := func() {
+		if v.order.RiderID == nil || *v.order.RiderID == watching {
+			return
+		}
+		watching = *v.order.RiderID
+		_ = ps.Subscribe(ctx, riderChannel(w.prefix, watching))
+		if pt, ok, _ := w.loc.Last(ctx, watching); ok {
+			rider = &Point{pt.Lat, pt.Lng}
+		}
+	}
+	follow()
+	send(c.Writer, flush, "snapshot", v.snap(rider))
+	if terminal(v.order.Status) {
+		return
+	}
+
+	tick := time.NewTicker(heartbeat)
+	defer tick.Stop()
+	msgs := ps.Channel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			fmt.Fprint(c.Writer, ": ping\n\n")
+			flush()
+		case m, ok := <-msgs:
+			if !ok {
+				return
+			}
+			if m.Channel == orderChannel(w.prefix, id) {
+				nv, err := w.load(ctx, id)
+				if err != nil {
+					return
+				}
+				v = nv
+				follow()
+				send(c.Writer, flush, "status", v.snap(rider))
+				if terminal(v.order.Status) {
+					return
+				}
+				continue
+			}
+			var pt Point
+			if json.Unmarshal([]byte(m.Payload), &pt) != nil {
+				continue
+			}
+			rider = &pt
+			s := v.snap(rider)
+			send(c.Writer, flush, "location", struct {
+				Lat        float64 `json:"lat"`
+				Lng        float64 `json:"lng"`
+				ETASeconds *int    `json:"eta_seconds,omitempty"`
+			}{pt.Lat, pt.Lng, s.ETASeconds})
+		}
+	}
+}
