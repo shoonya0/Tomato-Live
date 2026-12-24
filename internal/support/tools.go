@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -51,8 +50,8 @@ func (t *Tools) GetOrder(ctx context.Context, id string, a orders.Actor) (*Order
 	}
 	v := &OrderView{o: o, dr: tracking.Point{Lat: o.DropLat, Lng: o.DropLng}}
 	err = t.pool.QueryRow(ctx, `SELECT lat, lng FROM restaurants WHERE id=$1`, o.RestaurantID).Scan(&v.rest.Lat, &v.rest.Lng)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
+	if err != nil {
+		return nil, err // a missing restaurant would make the ETA a guess from (0,0)
 	}
 	return v, nil
 }
@@ -177,10 +176,18 @@ func lateText(status string, d Delay) string {
 	if !d.Late {
 		return head + " It is not late yet. " + span
 	}
-	if r, ok := reasonText[d.Reason]; ok {
-		return head + " It is running late: " + r + ". " + span
+	lead := " It is running late: "
+	if status == fsm.Delivered || status == fsm.Cancelled {
+		lead = " It was late: "
 	}
-	return head + " It is running late, but the data does not show why. " + span
+	r, ok := reasonText[d.Reason]
+	if d.Reason == ReasonPrep && status == fsm.Placed {
+		r = "the restaurant has not accepted it yet"
+	}
+	if ok {
+		return head + lead + r + ". " + span
+	}
+	return head + strings.TrimSuffix(lead, ": ") + ", but the data does not show why. " + span
 }
 
 func dur(sec int) string {

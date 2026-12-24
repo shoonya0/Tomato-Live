@@ -31,11 +31,13 @@ type Summary struct {
 }
 
 // DelaySummary classifies orders created in the window plus every order still
-// active (so an old stuck order is not hidden) and counts delays by reason.
+// active (oldest first, so under the cap the stuck ones are kept) and counts delays by reason.
 func (t *Tools) DelaySummary(ctx context.Context, minutes int) (*Summary, error) {
 	rows, err := t.pool.Query(ctx, factsSQL+`
  WHERE o.created_at > now() - make_interval(mins => $1) OR o.status NOT IN ('DELIVERED','CANCELLED')
- ORDER BY o.created_at DESC LIMIT $2`, minutes, summaryCap+1)
+ ORDER BY (o.status IN ('DELIVERED','CANCELLED')),
+   CASE WHEN o.status NOT IN ('DELIVERED','CANCELLED') THEN o.created_at END ASC, o.created_at DESC
+ LIMIT $2`, minutes, summaryCap+1)
 	if err != nil {
 		return nil, err
 	}
