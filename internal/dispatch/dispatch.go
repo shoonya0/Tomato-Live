@@ -156,7 +156,10 @@ func (d *Dispatcher) freeCandidates(ctx context.Context, b trip) ([]riders.Candi
 	}
 }
 
-const surgeRadiusM = 15000
+const (
+	surgeRadiusM = 15000
+	surgeBoxDeg  = 0.03 // ~3 km bounding box, a superset of the 3-ring, keeps the demand scan local
+)
 
 // freeWithin lists free riders near b's pickup with what each is already carrying.
 func (d *Dispatcher) freeWithin(ctx context.Context, b trip, radius float64) ([]cand, error) {
@@ -175,7 +178,7 @@ func (d *Dispatcher) freeWithin(ctx context.Context, b trip, radius float64) ([]
 			FROM riders r LEFT JOIN LATERAL (
 				SELECT o.status, q.lat plat, q.lng plng, o.drop_lat, o.drop_lng
 				FROM offers f JOIN orders o ON o.id=f.order_id JOIN restaurants q ON q.id=o.restaurant_id
-				WHERE f.rider_id=r.id AND f.status='ACCEPTED' AND o.status NOT IN ('DELIVERED','CANCELLED') LIMIT 1) h ON true
+				WHERE f.rider_id=r.id AND f.status='ACCEPTED' AND o.status NOT IN ('DELIVERED','CANCELLED') ORDER BY f.created_at LIMIT 1) h ON true
 			WHERE r.id = ANY($1) AND r.online AND r.reserved < r.capacity`, ids)
 		if err != nil {
 			return nil, err
@@ -204,13 +207,14 @@ func (d *Dispatcher) freeWithin(ctx context.Context, b trip, radius float64) ([]
 	}
 }
 
-// surge compares READY orders waiting near b with free riders nearby, over the hex
+// surge compares unassigned READY orders near b (a pending offer may still expire, so it
+// counts; otherwise demand shrinks mid-batch as jobs get offered) with free riders nearby, over the hex
 // k-ring, computed on demand from Postgres (no counters to drift).
 func (d *Dispatcher) surge(ctx context.Context, b trip) bool {
 	rows, err := d.pool.Query(ctx, `SELECT r.lat, r.lng FROM orders o JOIN restaurants r ON r.id=o.restaurant_id
 		WHERE o.status='READY' AND o.rider_id IS NULL
-		AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status IN ('PENDING','ACCEPTED'))
-		LIMIT 500`)
+		AND r.lat BETWEEN $1 AND $2 AND r.lng BETWEEN $3 AND $4
+		LIMIT 500`, b.pLat-surgeBoxDeg, b.pLat+surgeBoxDeg, b.pLng-surgeBoxDeg, b.pLng+surgeBoxDeg)
 	if err != nil {
 		return false
 	}
@@ -231,24 +235,28 @@ func (d *Dispatcher) surge(ctx context.Context, b trip) bool {
 	if demand < surgeMinDemand {
 		return false
 	}
+	ids, err := d.nearbyIDs(ctx, b)
+	if err != nil {
+		return false
+	}
 	var slots int
 	if err := d.pool.QueryRow(ctx, `SELECT COALESCE(SUM(capacity-reserved),0) FROM riders WHERE online AND reserved < capacity
-		AND id = ANY($1)`, d.nearbyIDs(ctx, b)).Scan(&slots); err != nil {
+		AND id = ANY($1)`, ids).Scan(&slots); err != nil {
 		return false
 	}
 	return isSurge(demand, slots)
 }
 
-func (d *Dispatcher) nearbyIDs(ctx context.Context, b trip) []string {
+func (d *Dispatcher) nearbyIDs(ctx context.Context, b trip) ([]string, error) {
 	near, err := d.loc.Nearest(ctx, b.pLat, b.pLng, surgeSupplyM, 200)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	ids := make([]string, len(near))
 	for i, c := range near {
 		ids[i] = c.ID
 	}
-	return ids
+	return ids, nil
 }
 
 // order keeps distance order, but riders who already let this order time out go last,
