@@ -8,7 +8,7 @@
 | 3 Locations | feature/locations | done: haversine, Redis GEO+last-seen ingest (one pipeline), Nearest, 60 s offline sweeper, POST /riders/:id/location (self only), eval riders placed in GEO |
 | 4 Dispatch | feature/dispatch | done: offers (reserve at offer time, accept with DB-clock expiry), leased SKIP LOCKED job worker, 1 s expiry/requeue sweeper, cancel/delivery release, invariants checker, e2e simulation. Opus architect review of the dispatch design still to do |
 | 5 Tracking | feature/tracking | done: SSE snapshot/status/location events, ETA, Redis pub/sub after commit, ?token= on the stream route only |
-| 6 Support | feature/support | todo |
+| 6 Support | feature/support | done: decision tree + keyword routing, read-only tools, delay classifier, FAQ with BM25 and refusal, POST /support/ask, GET /admin/delays (see SUPPORT.md) |
 | 7 Bonus | feature/bonus | todo |
 | 8 Sim, docs, deploy | feature/sim-docs-deploy | todo |
 
@@ -22,5 +22,6 @@ Design: see the approved plan summarized in ARCHITECTURE.md.
 - Open questions for graders: exact POST /api/orders body; webhook `amount` unit (currently compared as major units to the order total).
 - Phase 3 merged (#8). Phase 4 on feature/dispatch (see DISPATCH.md).
 - Phase 4 merged (#9). Phase 5 on feature/tracking (see TRACKING.md).
-- Next: phase 6 (feature/support): decision tree, tools, delay classifier, RAG.
+- Phase 5 merged (#15). Phase 6 on feature/support (see SUPPORT.md).
+- Next: phase 7 (feature/bonus): rate limit, hex grid, batching, surge.
 - Deferred review items: wasted INSERT on idempotent replay; valid token for unknown user returns 500 (FK 23503).
