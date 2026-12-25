@@ -1,0 +1,33 @@
+# Render Blueprint: New > Blueprint, pick this repo. Render deploys on every push to main.
+# One web instance only: the dispatcher and sweepers run inside the API process.
+services:
+  - type: web
+    name: tomato-live
+    runtime: docker
+    plan: free            # sleeps after 15 idle minutes; use "starter" while being graded
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: {name: tomato-db, property: connectionString}
+      - key: REDIS_URL
+        fromService: {type: keyvalue, name: tomato-redis, property: connectionString}
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: EVAL_ENABLED
+        value: "true"
+      - key: ADDR
+        value: ":8080"
+
+  - type: keyvalue
+    name: tomato-redis
+    plan: free
+    maxmemoryPolicy: noeviction   # rate-limit and presence keys must not be evicted
+    ipAllowList: []               # internal connections only
+
+databases:
+  - name: tomato-db
+    plan: free                    # free Postgres expires after 30 days
+    databaseName: tomato
+    user: tomato

@@ -73,7 +73,7 @@ Every submodule starts with its failing tests (TDD). Dependencies are by id.
 | 7.5 | batching Flow A (pair offers) | pair accept vs cancel, expiry vs accept, parallel pairing, same rider | 7.4 |
 
 ## Phase 8 Sim, docs, deploy (feature/sim-docs-deploy) M, Eng
-8.1 cmd/sim (100 riders, 300 orders, 2 min, then 4.7; small CI run), 8.2 openapi.yaml + /docs, 8.3 Dockerfile, fly.toml (min_machines_running=1), CI (vet, -race), DISPATCH.md (Q1-Q3), ADRs.
+8.1 cmd/sim (100 riders, 300 orders, 2 min, then 4.7; small CI run), 8.2 openapi.yaml + /docs, 8.3 Dockerfile, render.yaml (one always-on instance), CI (vet, -race), DISPATCH.md (Q1-Q3), ADRs.
 
 ## Schema fixes to make in migrations/0002 (before phases 1, 4, 6, 7)
 1. dispatch_jobs: unique (order_id) WHERE state='QUEUED'; add last_error.
