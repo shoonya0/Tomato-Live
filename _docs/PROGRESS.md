@@ -28,6 +28,7 @@ Design: see the approved plan summarized in ARCHITECTURE.md.
 - cmd/sim: `go run ./cmd/sim -riders 100 -orders 300 -duration 2m` against a server with EVAL_ENABLED=true. Last run: 300/300 delivered, 0 double assignments, 0 over capacity, accept latency p50 0.6 s, p95 1.6 s.
 - Found by the sim: the pre-auth per-IP bucket (100/s) throttled 100 riders sharing one IP (9790 x 429, 45 orders unassigned). Defaults are now RATE_IP_BURST=3000, RATE_IP_PER_SEC=1500.
 - Deploy: nonroot distroless image, .dockerignore, DEPLOY.md. Compose image verified with the sim (20 orders, 0 double). Fly dropped (not free); render.yaml Blueprint added, not yet applied (needs the user's Render account).
+- The server loads a `.env` file (cwd or up to three parents) via config.LoadDotEnv; real env vars win; Load() itself stays file-free so tests are hermetic. The Docker image has no .env.
 - Eval actors now also return one admin token. Open grader questions answered as documented assumptions in the README.
 - Fixed issues #11 (unknown user on create is 401, not 500) and #10 (a ping racing the offline sweep no longer leaves a rider offline).
 - Final /code-review found: MarkOffline stopped at the first error (fixed). /security-review of the fix branch: nothing high-confidence.
