@@ -1,3 +1,35 @@
 # TomatoLive
 
-Food-delivery dispatch backend (Go + Gin, Postgres, Redis).
+Food-delivery dispatch backend: when food is READY, the nearest free rider is offered the order within seconds. No order goes to two riders, no rider carries more than capacity, and customers see the rider move live with an ETA. Go + Gin, Postgres 16, Redis 7.
+
+## Run
+```
+docker compose up -d --build          # Postgres, Redis, API on :8080 (EVAL_ENABLED=true)
+curl localhost:8080/healthz
+open http://localhost:8080/docs       # OpenAPI + Swagger UI (loads its assets from a CDN)
+go run ./cmd/sim -riders 100 -orders 300 -duration 2m   # simulator, exits 1 on double assignment
+go test -race ./...                   # needs the compose Postgres and Redis
+```
+Config and Fly.io deploy: `_docs/DEPLOY.md`. Endpoints: `_docs/API.md`.
+
+## How it works (the three walkthrough questions)
+Details and SQL in `_docs/DISPATCH.md`.
+1. **No double assignment.** Postgres decides. A partial unique index allows one live offer per order, and a conditional `UPDATE riders ... WHERE reserved < capacity` reserves a slot, in the same transaction as the offer.
+2. **Late accept.** Accept checks expiry with the database clock (`clock_timestamp()`), so a rider answering after 30 s gets 409 `OFFER_EXPIRED` even if the sweeper has not run yet.
+3. **Location writes.** Pings go to Redis GEO in one pipeline (about 1k writes/s for 5k riders), never to Postgres. Silent riders are swept offline after 60 s.
+
+## Modules
+`internal/`: `auth`, `orders` (state machine, idempotent create), `payments` (signed webhook), `riders` (locations), `offers` (the only writer of offers and reservations), `dispatch` (job queue, sweeper, ranking), `tracking` (SSE, ETA), `support` (decision tree, RAG, delay classifier), `geo` (hex grid), `ratelimit`, `evalhooks`, `docs`. Design: `_docs/ARCHITECTURE.md`, decisions: `_docs/adr/`, progress: `_docs/PROGRESS.md`.
+
+## Features
+Mandatory M1 to M7, integration race tests, the simulator, and the bonus: 1+1 pooling on a hex grid, surge-aware search, rate limiting.
+
+## Assumptions (the brief leaves these open)
+- **Create order body:** `restaurant_id` plus `total` or `items[{quantity,price}]`, optional `delivery{lat,lng}`. Amounts are plain decimals in major units (`250.00`), stored as integer minor units.
+- **Webhook amount:** the same unit, compared as a number to the order total. A mismatch or unknown order is rejected and not recorded.
+- **Restaurant acceptance:** manual by default; per-restaurant `auto_accept` is off for eval restaurants. Payment must succeed before ACCEPTED.
+- **Support:** `order_id` is optional; without it the answer asks which order. Refunds: the FAQ promises nothing and says the operations team reviews cancelled paid orders.
+- **Admin token:** `POST /api/eval/actors` also returns one `admin` token for `/api/admin/delays`.
+- **One instance:** the dispatcher and sweepers run in the API process (see ADR 2).
+- **One city:** the hex grid uses a fixed projection near latitude 12.97.
+- **Webhook secret:** `whsec_aiopen_r2_test` by default; set `WEBHOOK_SECRET` on any public deploy.
