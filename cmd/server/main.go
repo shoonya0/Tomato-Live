@@ -24,6 +24,11 @@ import (
 )
 
 func main() {
+	if path, err := config.LoadDotEnv(); err != nil {
+		log.Fatal(err)
+	} else if path != "" {
+		log.Printf("loaded %s", path)
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatal(err)
