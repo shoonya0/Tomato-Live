@@ -1,0 +1,275 @@
+openapi: 3.0.3
+info:
+  title: Tomato dispatch API
+  version: 1.0.0
+  description: >
+    Food-delivery dispatch. A READY order is offered to the nearest free rider;
+    no order is assigned twice and no rider exceeds capacity. All errors use one
+    shape: {"error":{"code","message","details","request_id"}}.
+servers:
+  - url: /
+security:
+  - bearer: []
+paths:
+  /healthz:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200": {description: ok}
+  /api/orders:
+    post:
+      summary: Create an order (customer). Idempotent by Idempotency-Key.
+      description: Same key and same body returns the original order and status; same key with a different body is 422 IDEMPOTENCY_MISMATCH.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 200}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateOrder"}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}}
+        "200": {description: Idempotent replay, content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /api/orders/{id}:
+    get:
+      summary: Get an order (its customer, restaurant, rider or an admin)
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200": {description: Order, content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/orders/{id}/status:
+    post:
+      summary: Move an order along PLACED, ACCEPTED, READY, PICKED_UP, DELIVERED, or CANCELLED
+      description: Accept needs a succeeded payment (409 PAYMENT_REQUIRED). Cancel is allowed before PICKED_UP only.
+      parameters: [{$ref: "#/components/parameters/id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [ACCEPTED, READY, PICKED_UP, DELIVERED, CANCELLED]}
+      responses:
+        "200": {description: Updated order, content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /api/orders/{id}/track:
+    get:
+      summary: Live tracking (Server-Sent Events)
+      description: >
+        Sends a snapshot, then status, location and eta events, plus a heartbeat.
+        EventSource cannot set headers, so this route also accepts ?token=.
+      parameters:
+        - {$ref: "#/components/parameters/id"}
+        - {name: token, in: query, schema: {type: string}}
+      responses:
+        "200": {description: text/event-stream, content: {text/event-stream: {schema: {type: string}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/riders/{id}/location:
+    post:
+      summary: Rider location ping (self only). Riders silent for 60 s go offline.
+      parameters: [{$ref: "#/components/parameters/id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: {type: number, minimum: -90, maximum: 90}
+                lng: {type: number, minimum: -180, maximum: 180}
+      responses:
+        "204": {description: Stored}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/riders/{id}/offers:
+    get:
+      summary: Pending, unexpired offers for this rider
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200":
+          description: Offers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        offer_id: {type: string}
+                        order_id: {type: string}
+  /api/riders/{id}/offers/{offerId}/accept:
+    post:
+      summary: Accept an offer
+      description: >
+        409 OFFER_EXPIRED after the 30 s deadline (checked with the database clock),
+        409 OFFER_NOT_AVAILABLE if it is no longer pending.
+      parameters:
+        - {$ref: "#/components/parameters/id"}
+        - {name: offerId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offer_id: {type: string}
+                  order_id: {type: string}
+                  status: {type: string, enum: [ACCEPTED]}
+        "409": {$ref: "#/components/responses/Error"}
+  /api/payments/webhook:
+    post:
+      summary: Signed payment webhook (idempotent by event id)
+      description: >
+        X-Signature is t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>.
+        Timestamps more than 5 minutes off are rejected. A duplicate event id returns 200 and does nothing.
+      security: []
+      parameters:
+        - {name: X-Signature, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, type, data]
+              properties:
+                id: {type: string}
+                type: {type: string, enum: [payment.succeeded]}
+                data:
+                  type: object
+                  properties:
+                    order_id: {type: string}
+                    amount: {type: number}
+      responses:
+        "200": {description: Processed or duplicate}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+  /api/support/ask:
+    post:
+      summary: Customer support from a decision tree, tools and a small FAQ
+      description: >
+        Pick a menu option with node_id or ask in words. Answers only state what the
+        tools returned; off-topic questions are refused without a model call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                node_id: {type: string}
+                question: {type: string, maxLength: 500}
+                order_id: {type: string}
+      responses:
+        "200":
+          description: Answer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  answer: {type: string}
+                  node: {type: string}
+                  source: {type: string, enum: [tree, rag, refusal]}
+                  options:
+                    type: array
+                    items:
+                      type: object
+                      properties: {id: {type: string}, label: {type: string}}
+                  tools_used: {type: array, items: {type: string}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /api/admin/delays:
+    get:
+      summary: Ops summary of late-order reasons (admin only)
+      parameters:
+        - {name: minutes, in: query, schema: {type: integer, minimum: 1, maximum: 1440, default: 60}}
+      responses:
+        "200": {description: Counts per reason and the 20 worst orders}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/eval/actors:
+    post:
+      summary: Test hook that creates riders, restaurants and customers with tokens
+      description: Returns 404 unless EVAL_ENABLED=true.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [near]
+              properties:
+                riders: {type: integer, maximum: 2000}
+                restaurants: {type: integer, maximum: 2000}
+                customers: {type: integer, maximum: 2000}
+                rider_capacity: {type: integer, default: 2, maximum: 10}
+                near:
+                  type: object
+                  properties: {lat: {type: number}, lng: {type: number}}
+      responses:
+        "200": {description: Actors with bearer tokens}
+        "404": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    id: {name: id, in: path, required: true, schema: {type: string}}
+  responses:
+    Error:
+      description: Error in the one standard shape
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code: {type: string, description: "VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, OFFER_EXPIRED, OFFER_NOT_AVAILABLE, PAYMENT_REQUIRED, IDEMPOTENCY_MISMATCH, RATE_LIMITED, ..."}
+                  message: {type: string}
+                  details: {}
+                  request_id: {type: string}
+  schemas:
+    CreateOrder:
+      type: object
+      required: [restaurant_id]
+      description: Give total or items. Delivery location is delivery{lat,lng} or lat/lng.
+      properties:
+        restaurant_id: {type: string}
+        total: {type: number}
+        items:
+          type: array
+          items:
+            type: object
+            properties: {quantity: {type: integer, minimum: 1}, price: {type: number}}
+        delivery:
+          type: object
+          properties: {lat: {type: number}, lng: {type: number}}
+    Order:
+      type: object
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [PLACED, ACCEPTED, READY, PICKED_UP, DELIVERED, CANCELLED]}
+        total: {type: number}
+        paid: {type: boolean}
+        customer_id: {type: string}
+        restaurant_id: {type: string}
+        rider_id: {type: string, nullable: true}
+        drop_lat: {type: number}
+        drop_lng: {type: number}
+        created_at: {type: string, format: date-time}
