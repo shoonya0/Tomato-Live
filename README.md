@@ -10,7 +10,7 @@ open http://localhost:8080/docs       # OpenAPI + Swagger UI (loads its assets f
 go run ./cmd/sim -riders 100 -orders 300 -duration 2m   # simulator, exits 1 on double assignment
 go test -race ./...                   # needs the compose Postgres and Redis
 ```
-Config and Fly.io deploy: `_docs/DEPLOY.md`. Endpoints: `_docs/API.md`.
+Config and Render deploy: `_docs/DEPLOY.md`. Endpoints: `_docs/API.md`.
 
 ## How it works (the three walkthrough questions)
 Details and SQL in `_docs/DISPATCH.md`.
