@@ -10,7 +10,7 @@
 | 5 Tracking | feature/tracking | done: SSE snapshot/status/location events, ETA, Redis pub/sub after commit, ?token= on the stream route only |
 | 6 Support | feature/support | done: decision tree + keyword routing, read-only tools, delay classifier, FAQ with BM25 and refusal, POST /support/ask, GET /admin/delays (see SUPPORT.md) |
 | 7 Bonus | feature/bonus-ratelimit | done: Redis Lua token bucket (per user, tighter on support/admin), pure-Go hex grid, 1+1 pooling and surge as dispatch ranking (see DISPATCH.md). Flow A pair offers dropped on Opus advice |
-| 8 Sim, docs, deploy | feature/sim-docs-deploy | todo |
+| 8 Sim, docs, deploy | feature/openapi-docs, then sim and deploy | in progress: OpenAPI + Swagger UI at /docs done; cmd/sim, Fly.io deploy, ADRs todo |
 
 Method: TDD (failing test first), code-review-graph for navigation and review.
 Design: see the approved plan summarized in ARCHITECTURE.md.
@@ -24,5 +24,5 @@ Design: see the approved plan summarized in ARCHITECTURE.md.
 - Phase 4 merged (#9). Phase 5 on feature/tracking (see TRACKING.md).
 - Phase 5 merged (#15). Phase 6 on feature/support (see SUPPORT.md).
 - Phase 6 merged (#19). Phase 7 on feature/bonus-ratelimit.
-- Next: phase 8 (feature/sim-docs-deploy): cmd/sim, OpenAPI /docs, Fly.io deploy, ADRs.
+- Phase 7 merged (#20). Phase 8 in slices: /docs (feature/openapi-docs), then cmd/sim, Fly.io deploy, ADRs.
 - Deferred review items: wasted INSERT on idempotent replay; valid token for unknown user returns 500 (FK 23503).

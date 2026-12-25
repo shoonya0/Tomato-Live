@@ -10,6 +10,7 @@ import (
 	"github.com/shoonya0/tomatolive/internal/auth"
 	"github.com/shoonya0/tomatolive/internal/config"
 	"github.com/shoonya0/tomatolive/internal/dispatch"
+	"github.com/shoonya0/tomatolive/internal/docs"
 	"github.com/shoonya0/tomatolive/internal/evalhooks"
 	"github.com/shoonya0/tomatolive/internal/httpx"
 	"github.com/shoonya0/tomatolive/internal/offers"
@@ -42,6 +43,7 @@ func main() {
 	r.NoRoute(func(c *gin.Context) { httpx.Fail(c, httpx.NotFound("route not found")) })
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
 
+	docs.Register(r)
 	api := r.Group("/api")
 	ropt, err := redis.ParseURL(cfg.RedisURL)
 	if err != nil {
