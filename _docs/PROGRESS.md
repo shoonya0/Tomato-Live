@@ -29,5 +29,6 @@ Design: see the approved plan summarized in ARCHITECTURE.md.
 - Found by the sim: the pre-auth per-IP bucket (100/s) throttled 100 riders sharing one IP (9790 x 429, 45 orders unassigned). Defaults are now RATE_IP_BURST=3000, RATE_IP_PER_SEC=1500.
 - Deploy: nonroot distroless image, .dockerignore, fly.toml (one always-on machine), manual deploy workflow, DEPLOY.md. Compose image verified with the sim (20 orders, 0 double). Not deployed: needs a Fly account and secrets.
 - Eval actors now also return one admin token. Open grader questions answered as documented assumptions in the README.
+- Fixed issues #11 (unknown user on create is 401, not 500) and #10 (a ping racing the offline sweep no longer leaves a rider offline).
 - Next: deploy to Fly, final /code-review and /security-review, issues #10 and #11.
 - Deferred review items: wasted INSERT on idempotent replay; valid token for unknown user returns 500 (FK 23503).
