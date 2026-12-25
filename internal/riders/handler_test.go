@@ -105,6 +105,23 @@ func TestSweepMarksOfflineAndPingBringsBack(t *testing.T) {
 	require.True(t, e.online(t, "rider1"))
 }
 
+// A ping that lands between the sweep's Redis claim and its SQL update must not leave
+// the rider offline: the ping already counted as "first", so nothing would fix it later.
+func TestPingBetweenSweepClaimAndOfflineUpdateStaysOnline(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, err := e.loc.Update(ctx, "rider1", 35, 139, time.Now().Add(-2*time.Minute))
+	require.NoError(t, err)
+	gone, err := e.loc.Sweep(ctx, 60*time.Second, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, []string{"rider1"}, gone)
+
+	require.Equal(t, 204, e.post("rider1", "rider1", "rider", ping).Code) // races in here
+	require.True(t, e.online(t, "rider1"))
+	require.NoError(t, e.svc.MarkOffline(ctx, gone))
+	require.True(t, e.online(t, "rider1"), "rider is present in Redis again, so it stays online")
+}
+
 func TestPingLatitudeBeyondGeoLimitIs400(t *testing.T) {
 	e := newEnv(t)
 	require.Equal(t, 400, e.post("rider1", "rider1", "rider", `{"lat":89,"lng":0}`).Code)
