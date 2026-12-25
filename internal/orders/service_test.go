@@ -72,6 +72,12 @@ func TestCreateUnknownRestaurant(t *testing.T) {
 	require.Equal(t, "UNKNOWN_RESTAURANT", codeOf(t, err))
 }
 
+func TestCreateForUnknownUserIs401(t *testing.T) {
+	svc, _ := setup(t)
+	_, _, err := svc.Create(ctx, "ghost-customer", "k", "h", orders.CreateInput{RestaurantID: "r1", Total: 100})
+	require.Equal(t, "UNAUTHORIZED", codeOf(t, err))
+}
+
 func TestAcceptUnpaidIsPaymentRequired(t *testing.T) {
 	svc, _ := setup(t)
 	o, _, err := svc.Create(ctx, "c1", "k", "h", orders.CreateInput{RestaurantID: "r1", Total: 100})

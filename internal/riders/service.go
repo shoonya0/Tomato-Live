@@ -33,7 +33,7 @@ func (s *Service) Ping(ctx context.Context, id string, lat, lng float64, at time
 	tag, err := s.pool.Exec(ctx, `UPDATE riders SET online=true WHERE id=$1`, id)
 	if err != nil || tag.RowsAffected() == 0 {
 		// Untrack so the rider's next ping counts as a first ping and retries the SQL.
-		_ = s.loc.Remove(ctx, id)
+		_ = s.loc.Remove(context.WithoutCancel(ctx), id) // a disconnected client must not skip this
 		if err != nil {
 			return err
 		}
@@ -46,12 +46,31 @@ func (s *Service) Ping(ctx context.Context, id string, lat, lng float64, at time
 // SweepOnce takes riders silent for longer than maxSilence offline and returns how many.
 func (s *Service) SweepOnce(ctx context.Context, maxSilence time.Duration, now time.Time) (int, error) {
 	gone, err := s.loc.Sweep(ctx, maxSilence, now)
-	if len(gone) > 0 {
-		if _, e := s.pool.Exec(ctx, `UPDATE riders SET online=false WHERE id = ANY($1)`, gone); e != nil && err == nil {
-			err = e
-		}
+	if e := s.MarkOffline(ctx, gone); e != nil && err == nil {
+		err = e
 	}
 	return len(gone), err
+}
+
+// MarkOffline sets the swept riders offline, then puts back any that pinged in the
+// meantime: Redis presence is the truth, and that ping was already counted as a first ping.
+func (s *Service) MarkOffline(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE riders SET online=false WHERE id = ANY($1)`, ids); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, present, err := s.loc.Last(ctx, id); err != nil {
+			return err
+		} else if present {
+			if _, err := s.pool.Exec(ctx, `UPDATE riders SET online=true WHERE id=$1`, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // RunSweeper calls SweepOnce every interval until ctx ends.

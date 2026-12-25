@@ -77,6 +77,9 @@ func (s *Service) Create(ctx context.Context, customerID, key, hash string, in C
 		o, err := scan(tx.QueryRow(ctx, `INSERT INTO orders(id, customer_id, restaurant_id, status, total, drop_lat, drop_lng)
 			VALUES ($1,$2,$3,'PLACED',$4,$5,$6) RETURNING `+orderCols,
 			uuid.NewString(), customerID, in.RestaurantID, int64(in.Total), lat, lng))
+		if pg.IsForeignKeyViolation(err) { // restaurant was checked above, so the token's user is gone
+			return httpx.Unauthorized("user no longer exists")
+		}
 		if err != nil {
 			return err
 		}
