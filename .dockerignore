@@ -1,0 +1,5 @@
+.git
+bin
+_docs
+*.exe
+.env
