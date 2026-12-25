@@ -2,6 +2,7 @@ package riders
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -61,16 +62,19 @@ func (s *Service) MarkOffline(ctx context.Context, ids []string) error {
 	if _, err := s.pool.Exec(ctx, `UPDATE riders SET online=false WHERE id = ANY($1)`, ids); err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if _, present, err := s.loc.Last(ctx, id); err != nil {
-			return err
-		} else if present {
-			if _, err := s.pool.Exec(ctx, `UPDATE riders SET online=true WHERE id=$1`, id); err != nil {
-				return err
+	var errs []error
+	for _, id := range ids { // one failure must not leave the other riders stuck offline
+		_, present, err := s.loc.Last(ctx, id)
+		if err != nil {
+			present = true // unknown: online is harmless, Redis stays the presence source
+		}
+		if present {
+			if _, e := s.pool.Exec(ctx, `UPDATE riders SET online=true WHERE id=$1`, id); e != nil {
+				errs = append(errs, e)
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // RunSweeper calls SweepOnce every interval until ctx ends.
