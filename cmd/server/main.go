@@ -15,6 +15,7 @@ import (
 	"github.com/shoonya0/tomatolive/internal/offers"
 	"github.com/shoonya0/tomatolive/internal/orders"
 	"github.com/shoonya0/tomatolive/internal/payments"
+	"github.com/shoonya0/tomatolive/internal/ratelimit"
 	"github.com/shoonya0/tomatolive/internal/riders"
 	"github.com/shoonya0/tomatolive/internal/store/pg"
 	"github.com/shoonya0/tomatolive/internal/support"
@@ -36,6 +37,7 @@ func main() {
 	}
 
 	r := gin.New()
+	_ = r.SetTrustedProxies(nil) // X-Forwarded-For must not pick the rate-limit bucket
 	r.Use(gin.Recovery(), httpx.RequestID(), httpx.ErrorHandler())
 	r.NoRoute(func(c *gin.Context) { httpx.Fail(c, httpx.NotFound("route not found")) })
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
@@ -62,13 +64,18 @@ func main() {
 	go dispatch.New(pool, loc, offerSvc, dispatch.Options{}).Run(ctx, func(err error) { log.Printf("dispatch: %v", err) })
 
 	evalhooks.Register(api, pool, loc, cfg.JWTSecret, cfg.EvalEnabled)
-	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false))
+	limiter := ratelimit.New(rdb, "")
+	api.Use(limiter.Middleware("ip", 300, 100)) // before auth: bad-token floods are throttled too
+	// Generous per-user bucket (riders ping often); a tight one for support/admin.
+	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false),
+		limiter.Middleware("api", cfg.RateBurst, cfg.RatePerSec))
+	strict := authed.Group("", limiter.Middleware("support", 10, 0.5))
 	orderSvc := orders.NewService(pool)
 	orderSvc.Notify = pub
 	orders.Register(authed, orderSvc)
 	supportSvc := support.NewService(support.NewTools(pool, orderSvc, loc))
-	support.Register(authed, supportSvc)
-	support.RegisterAdmin(authed, supportSvc)
+	support.Register(strict, supportSvc)
+	support.RegisterAdmin(strict, supportSvc)
 	riders.Register(authed, riderSvc)
 	offers.Register(authed, offerSvc)
 	paySvc := payments.NewService(pool)
