@@ -10,7 +10,7 @@
 | 5 Tracking | feature/tracking | done: SSE snapshot/status/location events, ETA, Redis pub/sub after commit, ?token= on the stream route only |
 | 6 Support | feature/support | done: decision tree + keyword routing, read-only tools, delay classifier, FAQ with BM25 and refusal, POST /support/ask, GET /admin/delays (see SUPPORT.md) |
 | 7 Bonus | feature/bonus-ratelimit | done: Redis Lua token bucket (per user, tighter on support/admin), pure-Go hex grid, 1+1 pooling and surge as dispatch ranking (see DISPATCH.md). Flow A pair offers dropped on Opus advice |
-| 8 Sim, docs, deploy | feature/openapi-docs, feature/sim | in progress: /docs (PR #21) and cmd/sim done; deploy files (feature/deploy) done; ADRs, API.md, README todo |
+| 8 Sim, docs, deploy | feature/openapi-docs, feature/sim | in progress: /docs (PR #21) and cmd/sim done; deploy files (feature/deploy) done; ADRs, API.md, README done (feature/final-docs); deploy to Fly is the user's step |
 
 Method: TDD (failing test first), code-review-graph for navigation and review.
 Design: see the approved plan summarized in ARCHITECTURE.md.
@@ -28,5 +28,6 @@ Design: see the approved plan summarized in ARCHITECTURE.md.
 - cmd/sim: `go run ./cmd/sim -riders 100 -orders 300 -duration 2m` against a server with EVAL_ENABLED=true. Last run: 300/300 delivered, 0 double assignments, 0 over capacity, accept latency p50 0.6 s, p95 1.6 s.
 - Found by the sim: the pre-auth per-IP bucket (100/s) throttled 100 riders sharing one IP (9790 x 429, 45 orders unassigned). Defaults are now RATE_IP_BURST=3000, RATE_IP_PER_SEC=1500.
 - Deploy: nonroot distroless image, .dockerignore, fly.toml (one always-on machine), manual deploy workflow, DEPLOY.md. Compose image verified with the sim (20 orders, 0 double). Not deployed: needs a Fly account and secrets.
-- Next: ADRs, API.md, final README.
+- Eval actors now also return one admin token. Open grader questions answered as documented assumptions in the README.
+- Next: deploy to Fly, final /code-review and /security-review, issues #10 and #11.
 - Deferred review items: wasted INSERT on idempotent replay; valid token for unknown user returns 500 (FK 23503).
