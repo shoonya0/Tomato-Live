@@ -50,6 +50,7 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, se
 			r.RiderCapacity = 2
 		}
 		riders, rests, custs := []actor{}, []actor{}, []actor{}
+		var admin actor
 		err := pg.WithTx(c.Request.Context(), pool, func(tx pg.Tx) error {
 			ctx := c.Request.Context()
 			mk := func(prefix, role string) (actor, error) {
@@ -60,6 +61,10 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, se
 				}
 				_, err = tx.Exec(ctx, `INSERT INTO users(id, role) VALUES ($1,$2)`, id, role)
 				return actor{ID: id, Token: tok}, err
+			}
+			var err error
+			if admin, err = mk("admin", auth.RoleAdmin); err != nil {
+				return err
 			}
 			for i := 0; i < r.Customers; i++ {
 				a, err := mk("cust", auth.RoleCustomer)
@@ -105,7 +110,7 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, se
 				return
 			}
 		}
-		c.JSON(http.StatusOK, gin.H{"riders": riders, "restaurants": rests, "customers": custs})
+		c.JSON(http.StatusOK, gin.H{"riders": riders, "restaurants": rests, "customers": custs, "admin": admin})
 	})
 }
 

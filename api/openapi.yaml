@@ -222,7 +222,7 @@ paths:
                   type: object
                   properties: {lat: {type: number}, lng: {type: number}}
       responses:
-        "200": {description: Actors with bearer tokens}
+        "200": {description: "Actors with bearer tokens: riders, restaurants, customers, and one admin (for /api/admin/delays)"}
         "404": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:

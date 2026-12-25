@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/shoonya0/tomatolive/internal/auth"
 	"github.com/shoonya0/tomatolive/internal/evalhooks"
 	"github.com/shoonya0/tomatolive/internal/httpx"
@@ -86,4 +87,20 @@ func TestRidersAreDispatchableImmediately(t *testing.T) {
 	got, err := loc.Nearest(t.Context(), 35.68, 139.76, 2000, 10)
 	require.NoError(t, err)
 	require.Len(t, got, 3)
+}
+
+func TestReturnsOneAdminToken(t *testing.T) {
+	r, count, _ := engine(t, true)
+	w := post(r, body)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	var out struct {
+		Admin struct{ ID, Token string } `json:"admin"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	require.NotEmpty(t, out.Admin.Token)
+	claims := jwt.MapClaims{}
+	_, err := jwt.ParseWithClaims(out.Admin.Token, claims, func(*jwt.Token) (any, error) { return []byte("s"), nil })
+	require.NoError(t, err)
+	require.Equal(t, auth.RoleAdmin, claims["role"])
+	require.Equal(t, 1, count(`SELECT count(*) FROM users WHERE role='admin'`))
 }
