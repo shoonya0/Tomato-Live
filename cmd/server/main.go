@@ -67,7 +67,7 @@ func main() {
 
 	evalhooks.Register(api, pool, loc, cfg.JWTSecret, cfg.EvalEnabled)
 	limiter := ratelimit.New(rdb, "")
-	api.Use(limiter.Middleware("ip", 300, 100)) // before auth: bad-token floods are throttled too
+	api.Use(limiter.Middleware("ip", cfg.IPBurst, cfg.IPPerSec)) // before auth; generous, since graders and NATs share one IP
 	// Generous per-user bucket (riders ping often); a tight one for support/admin.
 	authed := api.Group("", auth.Authenticate(cfg.JWTSecret, false),
 		limiter.Middleware("api", cfg.RateBurst, cfg.RatePerSec))

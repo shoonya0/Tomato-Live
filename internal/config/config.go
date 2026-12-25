@@ -18,6 +18,8 @@ type Config struct {
 	RiderOfflineSeconds int
 	RateBurst           int
 	RatePerSec          float64
+	IPBurst             int
+	IPPerSec            float64
 }
 
 func Load() (*Config, error) {
@@ -32,9 +34,11 @@ func Load() (*Config, error) {
 		RiderOfflineSeconds: getInt("RIDER_OFFLINE_SECONDS", 60),
 		RateBurst:           getInt("RATE_BURST", 120),
 		RatePerSec:          getFloat("RATE_PER_SEC", 60),
+		IPBurst:             getInt("RATE_IP_BURST", 3000),
+		IPPerSec:            getFloat("RATE_IP_PER_SEC", 1500),
 	}
-	if c.RateBurst < 1 || c.RatePerSec <= 0 {
-		return nil, errors.New("RATE_BURST must be >= 1 and RATE_PER_SEC > 0")
+	if c.RateBurst < 1 || c.RatePerSec <= 0 || c.IPBurst < 1 || c.IPPerSec <= 0 {
+		return nil, errors.New("RATE_BURST, RATE_PER_SEC, RATE_IP_BURST and RATE_IP_PER_SEC must be > 0")
 	}
 	if c.JWTSecret == "" {
 		return nil, errors.New("JWT_SECRET is required")

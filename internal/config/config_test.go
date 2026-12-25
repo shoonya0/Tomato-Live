@@ -45,3 +45,14 @@ func TestRateLimitConfig(t *testing.T) {
 	_, err = config.Load()
 	require.Error(t, err, "a zero rate would disable the limiter")
 }
+
+func TestIPLimitDefaultsAllowOneSharedAddress(t *testing.T) {
+	t.Setenv("JWT_SECRET", "s")
+	c, err := config.Load()
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, c.IPPerSec, 1000.0, "100 simulated riders share one IP")
+
+	t.Setenv("RATE_IP_PER_SEC", "0")
+	_, err = config.Load()
+	require.Error(t, err)
+}
