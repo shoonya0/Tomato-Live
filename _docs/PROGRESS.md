@@ -32,5 +32,6 @@ Design: see the approved plan summarized in ARCHITECTURE.md.
 - Eval actors now also return one admin token. Open grader questions answered as documented assumptions in the README.
 - Fixed issues #11 (unknown user on create is 401, not 500) and #10 (a ping racing the offline sweep no longer leaves a rider offline).
 - Final /code-review found: MarkOffline stopped at the first error (fixed). /security-review of the fix branch: nothing high-confidence.
-- Next: deploy to Render (Fly is not free), then submit.
+- Deployed on Render free tier (https://tomato-live-thg1.onrender.com); sim 100 riders / 300 orders on it: 300 delivered, 0 double, 0 over capacity. README documents the 15-minute sleep; _docs/API.md is the evaluator guide.
+- Next: submit. Optional: starter plan for the graded run, issues #12-#14 and #16-#18, the one ~33 s accept outlier.
 - Deferred review items: wasted INSERT on idempotent replay; a failed offline UPDATE after a sweep leaves online=true (harmless, Redis is the presence source).
