@@ -2,6 +2,12 @@
 
 Food-delivery dispatch backend: when food is READY, the nearest free rider is offered the order within seconds. No order goes to two riders, no rider carries more than capacity, and customers see the rider move live with an ETA. Go + Gin, Postgres 16, Redis 7.
 
+## Live demo and testing it
+- **URL:** https://tomato-live-thg1.onrender.com (Swagger UI at `/docs`, spec at `/docs/openapi.yaml`, health at `/healthz`).
+- **Free-tier sleep:** this runs on Render's free plan, which **sleeps after 15 idle minutes**. The first request after that takes 30 to 60 seconds to wake it, and while it sleeps nothing dispatches or sweeps. Open `/healthz` first and wait for `{"status":"ok"}` before testing. For anything beyond a demo use an always-on plan (`plan: starter` in `render.yaml`).
+- **Test hooks are on** (`EVAL_ENABLED=true`): `POST /api/eval/actors` returns riders, restaurants, customers and an admin, each with a token.
+- **Full API guide with curl examples, error codes and an end-to-end script:** [`_docs/API.md`](_docs/API.md). Simulator: `go run ./cmd/sim -base https://tomato-live-thg1.onrender.com -riders 100 -orders 300 -duration 2m`.
+
 ## Run
 ```
 docker compose up -d --build          # Postgres, Redis, API on :8080 (EVAL_ENABLED=true)
