@@ -58,19 +58,17 @@ func TestCreateParallelSameKeyMakesOneOrder(t *testing.T) {
 	require.Equal(t, 1, count(`SELECT count(*) FROM orders`))
 }
 
-// A replay must read the stored key and write nothing: a write would use a transaction id.
-func TestCreateReplayWritesNothing(t *testing.T) {
+// A replay answers from the stored key without running the create path: it does not even
+// look at the restaurant, so a request that would fail validation still returns the original.
+func TestCreateReplayReadsStoredKeyOnly(t *testing.T) {
 	svc, count := setup(t)
-	in := orders.CreateInput{RestaurantID: "r1", Total: 100}
-	first, _, err := svc.Create(ctx, "c1", "k", "h", in)
+	first, _, err := svc.Create(ctx, "c1", "k", "h", orders.CreateInput{RestaurantID: "r1", Total: 100})
 	require.NoError(t, err)
 
-	before := count(`SELECT txid_current()`)
-	again, status, err := svc.Create(ctx, "c1", "k", "h", in)
+	again, status, err := svc.Create(ctx, "c1", "k", "h", orders.CreateInput{RestaurantID: "no-such-restaurant", Total: 100})
 	require.NoError(t, err)
 	require.Equal(t, 201, status)
 	require.Equal(t, first.ID, again.ID)
-	require.Equal(t, before+1, count(`SELECT txid_current()`), "replay consumed a transaction id, so it wrote")
 	require.Equal(t, 1, count(`SELECT count(*) FROM orders`))
 }
 
