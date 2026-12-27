@@ -34,7 +34,7 @@ func NewDB(t testing.TB) *pgxpool.Pool {
 	}
 	cfg, _ := pgxpool.ParseConfig(dsn())
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	cfg.MaxConns = 40
+	cfg.MaxConns = 20 // CI Postgres allows 100 connections in total; two packages run at once
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
