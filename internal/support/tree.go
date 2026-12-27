@@ -99,6 +99,18 @@ var rules = []rule{
 
 var nouns = set("order", "orders", "food", "delivery", "rider", "driver", "meal", "package")
 
+// looseNouns are everyday words that mean the user's order only when owned ("my food"):
+// "how long does food last" or "the best food in Tokyo" is not about an order.
+var looseNouns = set("food", "meal", "package")
+
+// looseKeys are intent words with everyday meanings ("how long", "slow cooker"). They
+// count only when the question is about an order: owned, a strict noun, or a wait.
+var looseKeys = set("long", "slow")
+
+var possessive = set("my", "our")
+
+var waiting = set("taking", "waiting")
+
 var stop = set("a", "an", "the", "is", "it", "its", "my", "me", "i", "to", "of", "was", "why", "how",
 	"can", "do", "does", "you", "please", "about", "for", "on", "in", "what", "are", "did", "when", "will",
 	"be", "this", "that", "and", "s", "so", "get", "want", "with", "have", "has", "been", "am", "there", "talk")
@@ -137,22 +149,28 @@ func words(q string) []string {
 // A strong match (an intent word plus an order-ish noun) routes. A weak match
 // (one intent word) routes only if most content words belong to the tree
 // vocabulary, so "write a poem about refunds" is not mistaken for a refund
-// question. Bare greetings and nouns return the root menu.
+// question. Loose nouns and keys (see looseNouns, looseKeys) need order context.
+// Bare greetings and nouns return the root menu.
 func Route(q string) (string, bool) {
 	ws := words(q)
 	if len(ws) == 0 {
 		return "", false
 	}
 	var content []string
-	hasNoun := false
+	owned, strict, waits := false, false, false
 	for _, w := range ws {
-		if nouns[w] {
-			hasNoun = true
-		}
+		owned = owned || possessive[w]
+		strict = strict || (nouns[w] && !looseNouns[w])
+		waits = waits || waiting[w]
 		if !stop[w] {
 			content = append(content, w)
 		}
 	}
+	hasNoun := strict
+	for _, w := range ws {
+		hasNoun = hasNoun || (looseNouns[w] && owned)
+	}
+	orderContext := owned || strict || waits
 	if len(content) == 0 {
 		return "", false
 	}
@@ -169,6 +187,9 @@ func Route(q string) (string, bool) {
 			}
 			if r.node == "where" && !hasNoun {
 				continue // "where is Paris" is not about orders
+			}
+			if looseKeys[w] && !orderContext {
+				continue // "how long does food last" is not about orders
 			}
 			if hasNoun || inVocab*2 >= len(content) {
 				return r.node, true

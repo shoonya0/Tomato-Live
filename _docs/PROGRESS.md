@@ -35,5 +35,6 @@ Design: see the approved plan summarized in ARCHITECTURE.md.
 - Deployed on Render free tier (https://tomato-live-thg1.onrender.com); sim 100 riders / 300 orders on it: 300 delivered, 0 double, 0 over capacity. README documents the 15-minute sleep; _docs/API.md is the evaluator guide.
 - Issues #12-#14 and #16-#18 fixed, one branch each: replay reads before writing; presence uses Redis TIME; eval actors place riders inside the tx; SSE ends at token expiry, is capped at 10 per user, and has a 60 s single-order stream token (POST /orders/:id/track-token; ?token= still accepts the session JWT for compatibility).
 - Fixed #40: POST /api/riders/:id/offers/:offerId/reject (conditional UPDATE, releases once, sweeper re-offers to the next rider).
+- Fixed #39: off-topic questions with "food"/"meal"/"package" or "long"/"slow" are refused (no tools, no LLM call).
 - Next: submit. Optional: starter plan for the graded run, the one ~33 s accept outlier.
 - Deferred review items: a failed offline UPDATE after a sweep leaves online=true (harmless, Redis is the presence source).

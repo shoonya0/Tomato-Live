@@ -17,7 +17,7 @@ response: {answer, node, source: tree|rag|refusal, options:[{id,label}], tools_u
 ## Tree
 `root` menu -> `where`, `why_late`, `payment`, `cancel` (tools), `refund` (FAQ), `human` (hand-off, promises nothing). Static `[]Node` in `tree.go`; options are ids so "back to root" needs no cycles.
 
-Free text: normalized words; an intent word plus an order noun routes, or one intent word when at least half of the content words are tree vocabulary ("write a poem about refunds" is not a refund question). Then the FAQ; otherwise a fixed refusal (200, `source: refusal`).
+Free text: normalized words; an intent word plus an order noun routes, or one intent word when at least half of the content words are tree vocabulary ("write a poem about refunds" is not a refund question). "food", "meal" and "package" count as order nouns only after "my"/"our", and "long"/"slow" count as intent words only with "my"/"our", a strict order noun or "taking"/"waiting", so "how long does food last in the fridge" is refused. Then the FAQ; otherwise a fixed refusal (200, `source: refusal`).
 
 ## Tools (read-only, `tools.go`)
 `GetOrder` (the only access gate), `GetRiderETA` (reuses `tracking.ETASeconds`; no position means status only), `GetOrderEvents` (status, timestamps, offer outcomes and the DB clock in one statement; returns counts, never raw event data because it holds rider ids). Answers are Go templates over returned fields, so a status cannot be invented.

@@ -1,6 +1,6 @@
 # Test coverage by milestone (M1 to M7)
 
-Where each mandatory milestone is verified, and what is still untested. Checked on 2026-12-27 against `main` at `968a5ab`, plus the reject rows from #40 (PR #42): every test below passes under `go test -race -count=1` with the compose Postgres and Redis. Requirements come from the brief (M1, M2) and the phase rows in `MODULES.md` (M3 = Phase 2 to M7 = Phase 6).
+Where each mandatory milestone is verified, and what is still untested. Checked on 2026-12-27 against `main` at `968a5ab`, plus rows added by later test and fix branches: every test below passes under `go test -race -count=1` with the compose Postgres and Redis. Requirements come from the brief (M1, M2) and the phase rows in `MODULES.md` (M3 = Phase 2 to M7 = Phase 6).
 
 Run everything: `docker compose up -d postgres redis && go test -race ./...`. Paths are repo-relative; line ranges are the test function.
 
@@ -12,7 +12,7 @@ Run everything: `docker compose up -d postgres redis && go test -race ./...`. Pa
 | M4 Locations and presence | riders, geo | 24 | pass | - |
 | M5 Dispatch | dispatch, offers, store/pg | 54 | pass | - (reject added, #40) |
 | M6 Tracking (SSE, ETA) | tracking, auth | 17 | pass | - |
-| M7 Support | support | 17 | pass | [#39](https://github.com/shoonya0/Tomato-Live/issues/39) off-topic routed instead of refused |
+| M7 Support | support | 18 | pass | - (off-topic routing fixed, #39) |
 
 ## M1 Auth and roles (JWT), input validation, one error format
 
@@ -134,7 +134,7 @@ Gaps: no publish on rollback, goroutine leak, ETA zero at destination, stream ca
 
 | File:lines | Test | Verifies |
 |---|---|---|
-| `internal/support/tree_test.go:10-68` | TestTreeIsConsistent, TestRoute | tree consistent; 21 phrases routed |
+| `internal/support/tree_test.go:10-78` | TestTreeIsConsistent, TestRoute | tree consistent; 30 phrases routed, including off-topic ones with "food", "long" or "slow" (#39) |
 | `internal/support/handler_test.go:73-98` | TestAskGraderPhrasings, TestAskMenuPickAndOrderMissing | grader phrasings, menu, asks for order id |
 | `internal/support/tools_test.go:17-108` | tools tests | owner-scoped, foreign == missing, no rider id leak, cancel and payment answers |
 | `internal/support/delay_test.go:20-81` | TestClassify (16 cases) and others | delay reasons, elapsed vs budget, wording |
@@ -142,5 +142,6 @@ Gaps: no publish on rollback, goroutine leak, ETA zero at destination, stream ca
 | `internal/support/handler_test.go:100-116` | TestAskRefusalAndFAQMakeNoModelCall | refusal, FAQ, menu: 0 LLM calls (rule 10) |
 | `internal/support/handler_test.go:118-144` | TestAskIsolationAndValidation | foreign order 404, validation 400 |
 | `internal/support/handler_test.go:146-177` | TestAdminDelaySummary | admin summary and its access rules |
+| `internal/support/handler_test.go:181-188` | TestAskOffTopicWithOrderWordsIsRefused | "how long does food last in the fridge" with an order id: refusal, no tools, 0 LLM calls (#39) |
 
-Gaps: off-topic question with an intent word and an order noun is routed (#39); the text sent to the paraphraser is never checked; LLM error or timeout fallback, rider ETA answer, admin time window and "data does not show why" wording untested.
+Gaps: the text sent to the paraphraser is never checked; LLM error or timeout fallback, rider ETA answer, admin time window and "data does not show why" wording untested.

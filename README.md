@@ -41,9 +41,9 @@ Mandatory M1 to M7, integration race tests, the simulator, and the bonus: 1+1 po
 | M4 Locations | 24 | nearest by distance; silent riders swept after 60 s |
 | M5 Dispatch | 54 | one live offer per order, capacity held, late accept 409, reject releases once, simulation with no double assignment |
 | M6 Tracking | 17 | snapshot then live events; owner only; closes at token expiry |
-| M7 Support | 17 | answers come only from tools; refusal and FAQ make no LLM call |
+| M7 Support | 18 | answers come only from tools; refusal and FAQ make no LLM call |
 
-Exact files and lines per requirement, and the known gaps: [`_docs/TESTS.md`](_docs/TESTS.md). Open: some off-topic support questions are routed instead of refused ([#39](https://github.com/shoonya0/Tomato-Live/issues/39)).
+Exact files and lines per requirement, and the known gaps: [`_docs/TESTS.md`](_docs/TESTS.md).
 
 ## Assumptions (the brief leaves these open)
 - **Create order body:** `restaurant_id` plus `total` or `items[{quantity,price}]`, optional `delivery{lat,lng}`. Amounts are plain decimals in major units (`250.00`), stored as integer minor units.
