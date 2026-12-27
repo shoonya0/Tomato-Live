@@ -1,6 +1,6 @@
 # Test coverage by milestone (M1 to M7)
 
-Where each mandatory milestone is verified, and what is still untested. Checked on 2026-12-27 against `main` at `968a5ab`: every test below passes under `go test -race -count=1` with the compose Postgres and Redis. Requirements come from the brief (M1, M2) and the phase rows in `MODULES.md` (M3 = Phase 2 to M7 = Phase 6).
+Where each mandatory milestone is verified, and what is still untested. Checked on 2026-12-27 against `main` at `968a5ab`, plus the reject rows from #40 (PR #42): every test below passes under `go test -race -count=1` with the compose Postgres and Redis. Requirements come from the brief (M1, M2) and the phase rows in `MODULES.md` (M3 = Phase 2 to M7 = Phase 6).
 
 Run everything: `docker compose up -d postgres redis && go test -race ./...`. Paths are repo-relative; line ranges are the test function.
 
