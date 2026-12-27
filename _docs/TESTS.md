@@ -1,6 +1,6 @@
 # Test coverage by milestone (M1 to M7)
 
-Where each mandatory milestone is verified, and what is still untested. Checked on 2026-12-27 against `main` at `968a5ab`: every test below passes under `go test -race -count=1` with the compose Postgres and Redis. Requirements come from the brief (M1, M2) and the phase rows in `MODULES.md` (M3 = Phase 2 to M7 = Phase 6).
+Where each mandatory milestone is verified, and what is still untested. Checked on 2026-12-27 against `main` at `968a5ab`, plus the reject rows from #40 (PR #42): every test below passes under `go test -race -count=1` with the compose Postgres and Redis. Requirements come from the brief (M1, M2) and the phase rows in `MODULES.md` (M3 = Phase 2 to M7 = Phase 6).
 
 Run everything: `docker compose up -d postgres redis && go test -race ./...`. Paths are repo-relative; line ranges are the test function.
 
@@ -10,7 +10,7 @@ Run everything: `docker compose up -d postgres redis && go test -race ./...`. Pa
 | M2 Order state machine, idempotent create | orders, orders/fsm | 23 | pass | - |
 | M3 Payments webhook | payments, payments/signature | 15 | pass | - |
 | M4 Locations and presence | riders, geo | 24 | pass | - |
-| M5 Dispatch | dispatch, offers, store/pg | 42 | pass | [#40](https://github.com/shoonya0/Tomato-Live/issues/40) reject not implemented |
+| M5 Dispatch | dispatch, offers, store/pg | 54 | pass | - (reject added, #40) |
 | M6 Tracking (SSE, ETA) | tracking, auth | 17 | pass | - |
 | M7 Support | support | 17 | pass | [#39](https://github.com/shoonya0/Tomato-Live/issues/39) off-topic routed instead of refused |
 
@@ -106,8 +106,14 @@ Gaps: `RunSweeper` loop (`internal/riders/service.go:84-97`) untested; ping-duri
 | `internal/dispatch/dispatch_test.go:179-204` | TestParallelDispatchersNeverDoubleOffer | 6 dispatchers, 40 orders, 40 distinct offers |
 | `internal/dispatch/sim_test.go:21-83` | TestSimulationNoDoubleAssignment | 120 orders, 40 riders: all delivered, one accepted offer each |
 | `internal/offers/handler_test.go:30-70` | handler tests | list shape, `[]`, 403, accept 200, late 409, unknown 404 |
+| `internal/offers/offers_test.go:309-372` | TestReject*, TestAcceptAfterRejectIsNotAvailable | reject releases once and lists the rider in PriorRiders, repeat ok, other rider `NOT_FOUND`, late `OFFER_EXPIRED` (sweeper releases), reject after accept and accept after reject `OFFER_NOT_AVAILABLE` |
+| `internal/offers/offers_test.go:375-390` | TestParallelRejectReleasesOnce | 20 parallel rejects: all ok, one release, one event |
+| `internal/offers/offers_test.go:393-427` | TestRejectVsExpireReleasesOnce | reject vs sweeper at the deadline, 20 rounds: exactly one releases |
+| `internal/offers/offers_test.go:430-455` | TestRejectVsAcceptOneWinner | reject vs accept, 20 rounds: one winner, state matches it |
+| `internal/offers/handler_test.go:72-103` | TestRejectEndpoint* | reject 200 and repeat 200, 403, 404, 409 `OFFER_EXPIRED` and `OFFER_NOT_AVAILABLE` |
+| `internal/dispatch/dispatch_test.go:264-280` | TestRejectedOfferMovesToNextRider | after reject the sweeper re-offers to the next rider |
 
-Gaps: reject not implemented (#40); `OFFER_NOT_AVAILABLE` and "order taken cancels offer" (`internal/offers/service.go:111-127`) untested; three-way race ignores errors; invariants never shown to fail; job failure and POISON after 10 attempts, Redis-error requeue, concurrent sweeps and parallel accept on one offer untested.
+Gaps: "order taken cancels offer" (`internal/offers/service.go:111-127`) untested; three-way race ignores errors; invariants never shown to fail; job failure and POISON after 10 attempts, Redis-error requeue, concurrent sweeps and parallel accept on one offer untested.
 
 ## M6 Tracking (Phase 5)
 

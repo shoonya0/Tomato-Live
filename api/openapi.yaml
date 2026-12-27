@@ -149,6 +149,30 @@ paths:
                   order_id: {type: string}
                   status: {type: string, enum: [ACCEPTED]}
         "409": {$ref: "#/components/responses/Error"}
+  /api/riders/{id}/offers/{offerId}/reject:
+    post:
+      summary: Reject an offer
+      description: >
+        Frees the rider's slot; the order goes to the next rider. Repeating is 200.
+        409 OFFER_EXPIRED after the deadline (the database clock),
+        409 OFFER_NOT_AVAILABLE if it was accepted or cancelled.
+      parameters:
+        - {$ref: "#/components/parameters/id"}
+        - {name: offerId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offer_id: {type: string}
+                  order_id: {type: string}
+                  status: {type: string, enum: [REJECTED]}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
   /api/payments/webhook:
     post:
       summary: Signed payment webhook (idempotent by event id)

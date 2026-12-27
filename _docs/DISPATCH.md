@@ -7,7 +7,8 @@ Postgres decides, never Redis or app locks.
 - Partial unique index `offers_one_live_per_order ON offers(order_id) WHERE status IN ('PENDING','ACCEPTED')`: a second live offer for an order cannot exist, so two dispatchers racing on one order cannot both offer it.
 - Capacity is reserved when the offer is created: `UPDATE riders SET reserved=reserved+1 WHERE id=$1 AND online AND reserved<capacity`, plus `CHECK (reserved <= capacity)`. A rider can never hold more offers/orders than capacity, even when 10 orders are offered at once.
 - Accept is one transaction: lock the order `FOR UPDATE`, then `UPDATE offers ... WHERE status='PENDING' AND expires_at>now()`, then `UPDATE orders SET rider_id=$r WHERE rider_id IS NULL AND status='READY'`. If the order moved on (cancelled), the offer is cancelled and the reservation released.
-- Every release (expire, cancel, deliver) is `UPDATE offers ... WHERE status IN (...) RETURNING rider_id`, and `reserved` is decremented only for rows that statement changed, so it is released exactly once.
+- Reject (`POST /api/riders/:id/offers/:offerId/reject`) is the same shape as accept: lock the order, `UPDATE offers SET status='REJECTED' WHERE status='PENDING' AND rider_id=$r AND expires_at > clock_timestamp()`, and release only if that row changed. Past the deadline it is 409 `OFFER_EXPIRED` (the sweeper releases); after accept or cancel 409 `OFFER_NOT_AVAILABLE`. The sweeper re-queues the order within a second.
+- Every release (expire, reject, cancel, deliver) is `UPDATE offers ... WHERE status IN (...) RETURNING rider_id`, and `reserved` is decremented only for rows that statement changed, so it is released exactly once.
 - Lock order is orders, then offers, then riders, so accept, cancel and the sweeper cannot deadlock.
 
 ## 2. Accept after the 30 s timeout
@@ -21,7 +22,7 @@ READY inserts a `dispatch_jobs` row in the same tx as the status change. Workers
 
 ## Review fixes (Opus architect + /code-review)
 - Candidates are filtered in Postgres (`online AND reserved<capacity`) and the Redis window widens (50, 200, 800, 3200), so full riders nearby never starve a free rider further out; riders unknown to Postgres are skipped.
-- Riders who already let the order expire are tried last, least recently offered first, so one unresponsive rider cannot capture an order.
+- Riders who already let the order expire or rejected it are tried last, least recently offered first, so one unresponsive rider cannot capture an order.
 - Accept uses `clock_timestamp()`: a tx that waited on the order lock past the deadline still loses.
 - A POISON job holds the sweeper off for 60 s; job updates are guarded by `state='QUEUED'`; one failing expiry no longer blocks the rest or the requeue.
 - PICKED_UP needs an assigned rider (409 `NO_RIDER_ASSIGNED`).
