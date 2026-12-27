@@ -20,6 +20,7 @@ const (
 type Principal struct {
 	ID   string
 	Role string
+	Exp  time.Time // when the token expires; long-lived streams must end then
 }
 
 const ctxKey = "principal"
@@ -41,7 +42,11 @@ func parse(secret, token string) (*Principal, error) {
 	if id == "" || role == "" {
 		return nil, jwt.ErrTokenInvalidClaims
 	}
-	return &Principal{ID: id, Role: role}, nil
+	exp, err := claims.GetExpirationTime() // present: WithExpirationRequired
+	if err != nil || exp == nil {
+		return nil, jwt.ErrTokenInvalidClaims
+	}
+	return &Principal{ID: id, Role: role, Exp: exp.Time}, nil
 }
 
 // Authenticate verifies the bearer token. allowQuery also accepts ?token=
