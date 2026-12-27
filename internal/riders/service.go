@@ -53,6 +53,9 @@ func (s *Service) SweepOnce(ctx context.Context, maxSilence time.Duration, now t
 	return len(gone), err
 }
 
+// Now is the presence clock (Redis time); the ping handler stamps pings with it.
+func (s *Service) Now(ctx context.Context) time.Time { return s.loc.Now(ctx) }
+
 // MarkOffline sets the swept riders offline, then puts back any that pinged in the
 // meantime: Redis presence is the truth, and that ping was already counted as a first ping.
 func (s *Service) MarkOffline(ctx context.Context, ids []string) error {
@@ -86,7 +89,7 @@ func (s *Service) RunSweeper(ctx context.Context, maxSilence, interval time.Dura
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if _, err := s.SweepOnce(ctx, maxSilence, time.Now()); err != nil && onErr != nil {
+			if _, err := s.SweepOnce(ctx, maxSilence, s.loc.Now(ctx)); err != nil && onErr != nil {
 				onErr(err)
 			}
 		}
