@@ -115,6 +115,49 @@ func TestTrackRequiresAuthAndOwnership(t *testing.T) {
 	require.Equal(t, 404, resp.StatusCode)
 }
 
+func TestTrackClosesWhenTokenExpires(t *testing.T) {
+	e := newEnv(t)
+	testutil.SeedOrder(t, e.pool, "o1", "READY", true, "")
+	short, err := auth.Issue(secret, "cust-o1", "customer", 2*time.Second)
+	require.NoError(t, err)
+	_, ch := e.open(t, "o1", short, false)
+	next(t, ch, "snapshot ")
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case _, ok := <-ch:
+			if !ok {
+				return // closed at the token's exp
+			}
+		case <-deadline:
+			t.Fatal("stream outlived its token")
+		}
+	}
+}
+
+func TestTrackCapsStreamsPerUser(t *testing.T) {
+	e := newEnv(t)
+	testutil.SeedOrder(t, e.pool, "o1", "READY", true, "")
+	token := tok(t, "cust-o1", "customer")
+	var first *http.Response
+	for i := 0; i < tracking.MaxStreamsPerUser; i++ {
+		resp, ch := e.open(t, "o1", token, false)
+		require.Equal(t, 200, resp.StatusCode)
+		next(t, ch, "snapshot ")
+		if i == 0 {
+			first = resp
+		}
+	}
+	resp, _ := e.open(t, "o1", token, false)
+	require.Equal(t, 429, resp.StatusCode)
+
+	require.NoError(t, first.Body.Close()) // freeing one slot lets the next stream in
+	require.Eventually(t, func() bool {
+		r, _ := e.open(t, "o1", token, false)
+		return r.StatusCode == 200
+	}, 3*time.Second, 100*time.Millisecond)
+}
+
 func TestTrackSnapshotThenLiveEvents(t *testing.T) {
 	e := newEnv(t)
 	testutil.SeedRider(t, e.pool, "r1", 2)
