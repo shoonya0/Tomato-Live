@@ -3,6 +3,7 @@ package auth_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -69,4 +70,35 @@ func TestQueryTokenOnlyWhenAllowed(t *testing.T) {
 	tok, _ := auth.Issue(secret, "c1", "customer", time.Hour)
 	require.Equal(t, 401, do(router(false), "/me?token="+tok, "").Code)
 	require.Equal(t, 200, do(router(true), "/me?token="+tok, "").Code)
+}
+
+func scopedRouter(allowQuery bool) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(httpx.RequestID(), httpx.ErrorHandler())
+	r.GET("/orders/:id/track", auth.Authenticate(secret, allowQuery), func(c *gin.Context) {
+		c.JSON(200, gin.H{"id": auth.From(c).ID, "exp": auth.From(c).Exp.Unix()})
+	})
+	return r
+}
+
+func TestScopedTokenOpensOnlyItsOrderViaQuery(t *testing.T) {
+	sessionExp := time.Now().Add(time.Hour)
+	tok, err := auth.IssueScoped(secret, "c1", "customer", auth.TrackScope("o1"), time.Minute, sessionExp)
+	require.NoError(t, err)
+
+	w := do(scopedRouter(true), "/orders/o1/track?token="+tok, "")
+	require.Equal(t, 200, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"id":"c1"`)
+	require.Contains(t, w.Body.String(), `"exp":`+strconv.FormatInt(sessionExp.Unix(), 10), "stream lives until the session ends")
+
+	require.Equal(t, 401, do(scopedRouter(true), "/orders/o2/track?token="+tok, "").Code, "other order")
+	require.Equal(t, 401, do(scopedRouter(false), "/orders/o1/track?token="+tok, "").Code, "query not allowed")
+}
+
+func TestScopedTokenIsNotASession(t *testing.T) {
+	tok, _ := auth.IssueScoped(secret, "c1", "customer", auth.TrackScope("o1"), time.Minute, time.Now().Add(time.Hour))
+	require.Equal(t, 401, do(router(false), "/me", tok).Code, "as bearer on a normal route")
+	require.Equal(t, 401, do(router(true), "/me?token="+tok, "").Code, "as query on a route with no matching order")
+	require.Equal(t, 401, do(scopedRouter(true), "/orders/o1/track", tok).Code, "as bearer on the track route")
 }

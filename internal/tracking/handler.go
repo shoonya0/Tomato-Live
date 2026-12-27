@@ -72,6 +72,32 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, rd
 	rg.GET("/orders/:id/track", func(c *gin.Context) { w.serve(c, heartbeat) })
 }
 
+// RegisterToken mounts POST /orders/:id/track-token on a header-authenticated group. It
+// returns a 60 s token good only for that order's stream, to put in the ?token= URL
+// instead of the session JWT.
+func RegisterToken(rg *gin.RouterGroup, pool *pgxpool.Pool, secret string) {
+	w := &watcher{pool: pool}
+	rg.POST("/orders/:id/track-token", func(c *gin.Context) {
+		p := auth.From(c)
+		v, err := w.load(c.Request.Context(), c.Param("id"))
+		if err == nil && !orders.CanView(&v.order, orders.Actor{ID: p.ID, Role: p.Role}) {
+			err = httpx.NotFound("order not found")
+		}
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		tok, err := auth.IssueScoped(secret, p.ID, p.Role, auth.TrackScope(v.order.ID), streamTokenTTL, p.Exp)
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		c.JSON(200, gin.H{"token": tok, "expires_in": int(streamTokenTTL.Seconds())})
+	})
+}
+
+const streamTokenTTL = 60 * time.Second
+
 func (w *watcher) load(ctx context.Context, id string) (*view, error) {
 	var v view
 	o := &v.order
