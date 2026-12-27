@@ -10,7 +10,7 @@ Run everything: `docker compose up -d postgres redis && go test -race ./...`. Pa
 | M2 Order state machine, idempotent create | orders, orders/fsm | 23 | pass | - |
 | M3 Payments webhook | payments, payments/signature | 15 | pass | - |
 | M4 Locations and presence | riders, geo | 24 | pass | - |
-| M5 Dispatch | dispatch, offers, store/pg | 54 | pass | - (reject added, #40) |
+| M5 Dispatch | dispatch, offers, invariants, store/pg | 62 | pass | - (reject added, #40) |
 | M6 Tracking (SSE, ETA) | tracking, auth | 17 | pass | - |
 | M7 Support | support | 18 | pass | - (off-topic routing fixed, #39) |
 
@@ -112,8 +112,14 @@ Gaps: `RunSweeper` loop (`internal/riders/service.go:84-97`) untested; ping-duri
 | `internal/offers/offers_test.go:430-455` | TestRejectVsAcceptOneWinner | reject vs accept, 20 rounds: one winner, state matches it |
 | `internal/offers/handler_test.go:72-103` | TestRejectEndpoint* | reject 200 and repeat 200, 403, 404, 409 `OFFER_EXPIRED` and `OFFER_NOT_AVAILABLE` |
 | `internal/dispatch/dispatch_test.go:264-280` | TestRejectedOfferMovesToNextRider | after reject the sweeper re-offers to the next rider |
+| `internal/offers/accept_gaps_test.go:15-43` | TestAcceptWhenOrderMovedOnCancelsOffer, TestAcceptCancelledOfferIsNotAvailable | order moved on: accept cancels the offer, frees the slot, `OFFER_NOT_AVAILABLE`; cancelled offer `OFFER_NOT_AVAILABLE` |
+| `internal/offers/accept_gaps_test.go:47-67` | TestParallelAcceptOfOneOfferAssignsOnce | 20 parallel accepts of one offer: all ok, assigned once, one slot |
+| `internal/offers/accept_gaps_test.go:71-108` | TestAcceptVsExpireVsCancelRaceChecksErrors | accept vs sweeper vs cancel, 20 rounds, every error checked: order cancelled, nothing live, slot back |
+| `internal/dispatch/queue_test.go:43-87` | TestRedisErrorRequeuesJobWithBackoff, TestFailingJobBecomesPoisonAfterMaxErrors | Redis error: job stays QUEUED with 1-5 s backoff and `last_error`; POISON after MaxErrors, held 60 s, not leased or re-queued |
+| `internal/dispatch/queue_test.go:91-124` | TestConcurrentSweepsAreIdempotent | 8 parallel sweeps: one queued job per order, each overdue offer expired once |
+| `internal/invariants/invariants_test.go:15-70` | TestCheckDetectsEachViolation | each of the 6 invariant checks fails on its own corruption (schema constraints dropped where they would block it) |
 
-Gaps: "order taken cancels offer" (`internal/offers/service.go:111-127`) untested; three-way race ignores errors; invariants never shown to fail; job failure and POISON after 10 attempts, Redis-error requeue, concurrent sweeps and parallel accept on one offer untested.
+Gaps: the original three-way race (`offers_test.go:191-213`) still ignores errors; `accept_gaps_test.go:71-108` is the checked version.
 
 ## M6 Tracking (Phase 5)
 
