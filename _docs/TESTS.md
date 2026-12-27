@@ -11,7 +11,7 @@ Run everything: `docker compose up -d postgres redis && go test -race ./...`. Pa
 | M3 Payments webhook | payments, payments/signature | 15 | pass | - |
 | M4 Locations and presence | riders, geo | 24 | pass | - |
 | M5 Dispatch | dispatch, offers, invariants, store/pg | 62 | pass | - (reject added, #40) |
-| M6 Tracking (SSE, ETA) | tracking, auth | 17 | pass | - |
+| M6 Tracking (SSE, ETA) | tracking, auth | 24 | pass | - |
 | M7 Support | support | 18 | pass | - (off-topic routing fixed, #39) |
 
 ## M1 Auth and roles (JWT), input validation, one error format
@@ -133,8 +133,14 @@ Gaps: the original three-way race (`offers_test.go:191-213`) still ignores error
 | `internal/tracking/track_test.go:268-285` | TestServicesAnnounceToTheStream | real services publish to the stream |
 | `internal/tracking/track_test.go:287-316` | TestTrackStopsFollowingOldRiderAndClosesWhenAccessLost | follows new rider; closes when access is lost |
 | `internal/tracking/track_test.go:120-161` | TestTrackClosesWhenTokenExpires, TestTrackCapsStreamsPerUser | closes at token expiry; 11th stream 429 |
+| `internal/tracking/gaps_test.go:42-52` | TestETAIsZeroAtDestination | ETA 0 at the drop; at the restaurant only the delivery leg is left |
+| `internal/tracking/gaps_test.go:54-83` | TestRolledBackTransitionDoesNotPublish | a tx that fails after its UPDATE rolls back and announces nothing; an illegal transition announces nothing |
+| `internal/tracking/gaps_test.go:85-129` | TestAcceptPublishesOnlyWhenItAssigns, TestPaymentPublishesOnlyWhenApplied | late accept, amount mismatch and duplicate webhook announce nothing; success announces once |
+| `internal/tracking/gaps_test.go:131-170` | TestParallelStreamsRespectCap | 20 parallel opens by one user: exactly 10 streams, 10 get 429 |
+| `internal/tracking/gaps_test.go:172-193` | TestScopedStreamEndsAtSessionExpiry | a 60 s stream token still ends with its 2 s session |
+| `internal/tracking/gaps_test.go:195-235` | TestClosedStreamsLeakNoGoroutines | 10 closed streams return their goroutines |
 
-Gaps: no publish on rollback, goroutine leak, ETA zero at destination, stream cap under parallel requests, scoped-token stream ending at session expiry, accept and payment publishers. A stranger gets 404 (intended, see `TRACKING.md`), where `MODULES.md` 5.3 says 403.
+Gaps: none of the recorded ones remain. A stranger gets 404 (intended, see `TRACKING.md`), where `MODULES.md` 5.3 says 403.
 
 ## M7 Support (Phase 6)
 
