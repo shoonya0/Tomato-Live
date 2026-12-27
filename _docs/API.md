@@ -20,7 +20,7 @@ Live: https://tomato-live-thg1.onrender.com. Interactive docs (Swagger UI): `/do
 | `UNKNOWN_RESTAURANT` | 400 | `restaurant_id` does not exist |
 | `IDEMPOTENCY_MISMATCH` | 422 | same key, different body |
 | `PAYMENT_REQUIRED` | 409 | restaurant tried to ACCEPT an unpaid order |
-| `OFFER_EXPIRED` | 409 | accepted after the 30 s offer deadline |
+| `OFFER_EXPIRED` | 409 | accepted or rejected after the 30 s offer deadline |
 | `OFFER_NOT_AVAILABLE` | 409 | offer taken, cancelled, or the rider is at capacity |
 | `INVALID_SIGNATURE` | 401 | webhook signature wrong or timestamp outside 5 minutes |
 | `RATE_LIMITED` | 429 | slow down |
@@ -83,6 +83,9 @@ Live offers only: `{"offers":[{"offer_id":"…","order_id":"…"}]}`.
 
 ### POST /api/riders/:id/offers/:offerId/accept (the rider)
 200 `{"offer_id","order_id","status":"ACCEPTED"}`; the order's `rider_id` is now this rider. Repeating the accept by the same rider is also 200. After 30 s it is 409 `OFFER_EXPIRED`; if the offer was taken, cancelled, or the rider already carries `capacity` orders it is 409 `OFFER_NOT_AVAILABLE`. Concurrent accepts of one order: exactly one succeeds.
+
+### POST /api/riders/:id/offers/:offerId/reject (the rider)
+200 `{"offer_id","order_id","status":"REJECTED"}`; the rider's slot is freed and the order is offered to the next rider within about a second (the decliner goes last). Repeating the reject is also 200. After 30 s it is 409 `OFFER_EXPIRED`; if the offer was already accepted or cancelled it is 409 `OFFER_NOT_AVAILABLE`. Another rider's offer is 404.
 
 ### GET /api/orders/:id/track (SSE)
 Customer, the assigned rider, or an admin (`?token=` allowed). `Content-Type: text/event-stream`. Events: `snapshot` on connect, then `status`, `location` and `eta` as they change, with a comment heartbeat every 15 s. After a reconnect the snapshot restores the state.
