@@ -2,6 +2,7 @@
 package evalhooks
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -96,19 +97,22 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, se
 				}
 				riders = append(riders, a)
 			}
+			// Place riders in the location store so they are dispatchable before their first ping.
+			// Inside the tx: if Redis fails, nothing is committed and a retry starts clean.
+			now := loc.Now(ctx)
+			for _, a := range riders {
+				if _, err := loc.Update(ctx, a.ID, jitter(r.Near.Lat, 85), jitter(r.Near.Lng, 180), now); err != nil {
+					return fmt.Errorf("eval rider location: %w", err)
+				}
+			}
 			return nil
 		})
 		if err != nil {
+			for _, a := range riders { // commit failed after placement: drop the ghost entries (best effort)
+				_ = loc.Remove(context.WithoutCancel(c.Request.Context()), a.ID)
+			}
 			httpx.Fail(c, fmt.Errorf("eval actors: %w", err))
 			return
-		}
-		// Place riders in the location store so they are dispatchable before their first ping.
-		now := loc.Now(c.Request.Context())
-		for _, a := range riders {
-			if _, err := loc.Update(c.Request.Context(), a.ID, jitter(r.Near.Lat, 85), jitter(r.Near.Lng, 180), now); err != nil {
-				httpx.Fail(c, fmt.Errorf("eval rider location: %w", err))
-				return
-			}
 		}
 		c.JSON(http.StatusOK, gin.H{"riders": riders, "restaurants": rests, "customers": custs, "admin": admin})
 	})

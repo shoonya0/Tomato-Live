@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
 	"github.com/shoonya0/tomatolive/internal/auth"
 	"github.com/shoonya0/tomatolive/internal/evalhooks"
 	"github.com/shoonya0/tomatolive/internal/httpx"
@@ -37,6 +38,23 @@ func post(r *gin.Engine, b string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("POST", "/api/eval/actors", strings.NewReader(b)))
 	return w
+}
+
+// If placing riders in Redis fails, the call fails whole: no users are left behind to
+// pile up as orphans when the caller retries.
+func TestRedisFailureLeavesNoActors(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	pool := testutil.NewDB(t)
+	r := gin.New()
+	r.Use(httpx.RequestID(), httpx.ErrorHandler())
+	dead := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", MaxRetries: -1})
+	t.Cleanup(func() { _ = dead.Close() })
+	evalhooks.Register(r.Group("/api"), pool, riders.NewLocations(dead, "x:"), "s", true)
+
+	require.Equal(t, 500, post(r, body).Code)
+	var n int
+	require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM users`).Scan(&n))
+	require.Zero(t, n)
 }
 
 func TestDisabledIs404(t *testing.T) {
