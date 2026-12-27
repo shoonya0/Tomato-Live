@@ -62,6 +62,10 @@ var errReplay = errors.New("idempotency key already used")
 // Create inserts an order once per (customer, key). It returns the HTTP status to
 // answer with, so a replay gets the same status as the original request.
 func (s *Service) Create(ctx context.Context, customerID, key, hash string, in CreateInput) (*Order, int, error) {
+	// Fast path: a replay reads the stored key and writes nothing.
+	if o, status, found, err := s.replay(ctx, customerID, key, hash); found || err != nil {
+		return o, status, err
+	}
 	var created *Order
 	err := pg.WithTx(ctx, s.pool, func(tx pg.Tx) error {
 		var lat, lng float64
@@ -103,17 +107,27 @@ func (s *Service) Create(ctx context.Context, customerID, key, hash string, in C
 	if !errors.Is(err, errReplay) {
 		return nil, 0, err
 	}
+	o, status, _, err := s.replay(ctx, customerID, key, hash)
+	return o, status, err
+}
+
+// replay returns the order stored under the key. found is false when the key is unused.
+// It is also the slow path when two parallel requests race and one loses the insert.
+func (s *Service) replay(ctx context.Context, customerID, key, hash string) (o *Order, status int, found bool, err error) {
 	var storedHash, orderID string
-	var status int
-	if err := s.pool.QueryRow(ctx, `SELECT request_hash, order_id, response_status FROM idempotency_keys WHERE customer_id=$1 AND key=$2`,
-		customerID, key).Scan(&storedHash, &orderID, &status); err != nil {
-		return nil, 0, err
+	err = s.pool.QueryRow(ctx, `SELECT request_hash, order_id, response_status FROM idempotency_keys WHERE customer_id=$1 AND key=$2`,
+		customerID, key).Scan(&storedHash, &orderID, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, 0, false, nil
+	}
+	if err != nil {
+		return nil, 0, true, err
 	}
 	if storedHash != hash {
-		return nil, 0, httpx.Unprocessable("IDEMPOTENCY_MISMATCH", "Idempotency-Key was already used with a different request body")
+		return nil, 0, true, httpx.Unprocessable("IDEMPOTENCY_MISMATCH", "Idempotency-Key was already used with a different request body")
 	}
-	o, err := s.Get(ctx, orderID)
-	return o, status, err
+	o, err = s.Get(ctx, orderID)
+	return o, status, true, err
 }
 
 func (s *Service) Get(ctx context.Context, id string) (*Order, error) {
