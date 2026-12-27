@@ -34,5 +34,5 @@ Sections are `## id | title`. BM25 ranks, but relevance is decided by word overl
 ## Known limits
 - Keyword routing misses unusual phrasings; the options cover that.
 - `rider_slow` ignores trip distance, so long trips can be over-reported.
-- Only EXPIRED offers count as timeouts (no reject route exists).
+- Only EXPIRED offers count as timeouts. REJECTED offers (the reject route) are not counted yet, so a delay caused by rejections reads as `no_rider_available` or unclassified.
 - `no_rider_available` is recorded at most once per 60 s, so its count is not an attempt count.
