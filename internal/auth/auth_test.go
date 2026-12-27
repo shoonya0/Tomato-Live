@@ -1,9 +1,9 @@
 package auth_test
 
 import (
-	"strconv"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
