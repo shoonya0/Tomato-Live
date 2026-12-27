@@ -33,6 +33,15 @@ type Candidate struct {
 
 func (l *Locations) posKey(id string) string { return l.prefix + "rider:" + id }
 
+// Now returns the Redis server time, so presence does not depend on which API instance's
+// clock handled a ping or a sweep. It falls back to the local clock if Redis cannot answer.
+func (l *Locations) Now(ctx context.Context) time.Time {
+	if t, err := l.rdb.Time(ctx).Result(); err == nil {
+		return t
+	}
+	return time.Now()
+}
+
 // Update records a ping in one pipelined round trip. It reports true when the rider was
 // not tracked before (first ping, or first after going offline).
 func (l *Locations) Update(ctx context.Context, id string, lat, lng float64, at time.Time) (bool, error) {

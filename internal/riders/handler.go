@@ -2,7 +2,6 @@ package riders
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shoonya0/tomatolive/internal/auth"
@@ -27,7 +26,7 @@ func Register(rg *gin.RouterGroup, svc *Service) {
 			httpx.Fail(c, httpx.Validation(err))
 			return
 		}
-		if err := svc.Ping(c.Request.Context(), c.Param("id"), *r.Lat, *r.Lng, time.Now()); err != nil {
+		if err := svc.Ping(c.Request.Context(), c.Param("id"), *r.Lat, *r.Lng, svc.Now(c.Request.Context())); err != nil {
 			httpx.Fail(c, err)
 			return
 		}

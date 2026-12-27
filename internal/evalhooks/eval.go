@@ -103,7 +103,7 @@ func Register(rg *gin.RouterGroup, pool *pgxpool.Pool, loc *riders.Locations, se
 			return
 		}
 		// Place riders in the location store so they are dispatchable before their first ping.
-		now := time.Now()
+		now := loc.Now(c.Request.Context())
 		for _, a := range riders {
 			if _, err := loc.Update(c.Request.Context(), a.ID, jitter(r.Near.Lat, 85), jitter(r.Near.Lng, 180), now); err != nil {
 				httpx.Fail(c, fmt.Errorf("eval rider location: %w", err))

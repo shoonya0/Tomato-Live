@@ -37,6 +37,15 @@ func TestUpdateThenNearestOrderedByDistance(t *testing.T) {
 	require.Len(t, got, 1)
 }
 
+// Presence timestamps come from the Redis clock, so every API instance agrees.
+func TestNowIsTheRedisClock(t *testing.T) {
+	rdb, prefix := testutil.NewRedis(t)
+	l := riders.NewLocations(rdb, prefix)
+	want, err := rdb.Time(context.Background()).Result()
+	require.NoError(t, err)
+	require.WithinDuration(t, want, l.Now(context.Background()), time.Second)
+}
+
 func TestUpdateReportsFirstPingOnly(t *testing.T) {
 	ctx := context.Background()
 	l := newLoc(t)
