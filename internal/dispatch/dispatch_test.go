@@ -260,3 +260,21 @@ func TestPoisonJobIsNotRequeuedUntilItsHoldEnds(t *testing.T) {
 	require.NoError(t, e.pool.QueryRow(ctx, `SELECT count(*) FROM dispatch_jobs WHERE state='QUEUED'`).Scan(&n))
 	require.Equal(t, 1, n)
 }
+
+func TestRejectedOfferMovesToNextRider(t *testing.T) {
+	e := newEnv(t)
+	e.rider(t, "a", 2, 0.001)
+	e.rider(t, "b", 2, 0.01)
+	e.ready(t, "o1")
+	_, _ = e.d.RunOnce(ctx)
+	require.Equal(t, []string{"a"}, e.offerTo(t, "o1"))
+	var id string
+	require.NoError(t, e.pool.QueryRow(ctx, `SELECT id FROM offers WHERE order_id='o1'`).Scan(&id))
+	_, err := e.off.Reject(ctx, "a", id)
+	require.NoError(t, err)
+	require.NoError(t, e.d.Sweep(ctx))
+	_, err = e.d.RunOnce(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"b"}, e.offerTo(t, "o1")) // a is nearer but declined
+	require.NoError(t, invariants.Check(ctx, e.pool))
+}

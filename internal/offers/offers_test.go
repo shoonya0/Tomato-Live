@@ -273,3 +273,183 @@ func TestGhostRiderIsNoCapacity(t *testing.T) {
 	_, err := svc.Offer(ctx, "o0", "nobody")
 	require.ErrorIs(t, err, offers.ErrNoCapacity)
 }
+
+func reserved(t *testing.T, pool *pgxpool.Pool, rider string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT reserved FROM riders WHERE id=$1`, rider).Scan(&n))
+	return n
+}
+
+func offerStatus(t *testing.T, pool *pgxpool.Pool, id string) string {
+	t.Helper()
+	var s string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT status FROM offers WHERE id=$1`, id).Scan(&s))
+	return s
+}
+
+func events(t *testing.T, pool *pgxpool.Pool, typ string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM order_events WHERE type=$1`, typ).Scan(&n))
+	return n
+}
+
+// twoLiveOffers gives r0 a live offer on o0 (returned) and a second on o1, so a correct
+// release leaves reserved at 1 and a double release shows up as 0.
+func twoLiveOffers(t *testing.T) (*pgxpool.Pool, *offers.Service, string) {
+	pool, svc := setup(t, 2, 2, 2)
+	id, err := svc.Offer(ctx, "o0", "r0")
+	require.NoError(t, err)
+	_, err = svc.Offer(ctx, "o1", "r0")
+	require.NoError(t, err)
+	return pool, svc, id
+}
+
+func TestRejectReleasesAndSkipsRiderNextTime(t *testing.T) {
+	pool, svc, id := twoLiveOffers(t)
+	orderID, err := svc.Reject(ctx, "r0", id)
+	require.NoError(t, err)
+	require.Equal(t, "o0", orderID)
+	require.Equal(t, "REJECTED", offerStatus(t, pool, id))
+	require.Equal(t, 1, reserved(t, pool, "r0"))
+	list, err := svc.ListPending(ctx, "r0")
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.Equal(t, "o1", list[0].OrderID)
+	prior, err := svc.PriorRiders(ctx, "o0")
+	require.NoError(t, err)
+	require.Equal(t, []string{"r0"}, prior)
+	_, err = svc.Reject(ctx, "r0", id) // repeat is a no-op success
+	require.NoError(t, err)
+	require.Equal(t, 1, reserved(t, pool, "r0"))
+	require.Equal(t, 1, events(t, pool, "offer_rejected"))
+	mustInvariants(t, pool)
+}
+
+func TestRejectByOtherRiderIsNotFound(t *testing.T) {
+	pool, svc, id := twoLiveOffers(t)
+	_, err := svc.Reject(ctx, "r1", id)
+	var e *httpx.APIError
+	require.ErrorAs(t, err, &e)
+	require.Equal(t, 404, e.Status)
+	require.Equal(t, "PENDING", offerStatus(t, pool, id))
+}
+
+func TestRejectLateIsExpiredAndReleasesNothing(t *testing.T) {
+	pool, svc, id := twoLiveOffers(t)
+	_, _ = pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second' WHERE id=$1`, id)
+	_, err := svc.Reject(ctx, "r0", id)
+	require.Equal(t, "OFFER_EXPIRED", apiCode(err))
+	require.Equal(t, 2, reserved(t, pool, "r0")) // the sweeper releases it, not reject
+	n, err := svc.ExpireDue(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, 1, reserved(t, pool, "r0"))
+	mustInvariants(t, pool)
+}
+
+func TestRejectAfterAcceptIsNotAvailable(t *testing.T) {
+	pool, svc, id := twoLiveOffers(t)
+	_, err := svc.Accept(ctx, "r0", id)
+	require.NoError(t, err)
+	_, err = svc.Reject(ctx, "r0", id)
+	require.Equal(t, "OFFER_NOT_AVAILABLE", apiCode(err))
+	require.Equal(t, "ACCEPTED", offerStatus(t, pool, id))
+	require.Equal(t, 2, reserved(t, pool, "r0"))
+}
+
+func TestAcceptAfterRejectIsNotAvailable(t *testing.T) {
+	pool, svc, id := twoLiveOffers(t)
+	_, err := svc.Reject(ctx, "r0", id)
+	require.NoError(t, err)
+	_, err = svc.Accept(ctx, "r0", id)
+	require.Equal(t, "OFFER_NOT_AVAILABLE", apiCode(err))
+	var rider *string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT rider_id FROM orders WHERE id='o0'`).Scan(&rider))
+	require.Nil(t, rider)
+	require.Equal(t, 1, reserved(t, pool, "r0"))
+}
+
+// Many parallel rejects of one offer: all succeed, the reservation is released once.
+func TestParallelRejectReleasesOnce(t *testing.T) {
+	pool, svc, id := twoLiveOffers(t)
+	errs := make([]error, 20)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+		go func(i int) { defer wg.Done(); _, errs[i] = svc.Reject(ctx, "r0", id) }(i)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	require.Equal(t, 1, reserved(t, pool, "r0"))
+	require.Equal(t, 1, events(t, pool, "offer_rejected"))
+	mustInvariants(t, pool)
+}
+
+// Reject racing the sweeper at the deadline: exactly one of them releases the reservation.
+func TestRejectVsExpireReleasesOnce(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		pool, svc, id := twoLiveOffers(t)
+		_, err := pool.Exec(ctx, `UPDATE offers SET expires_at = now() + interval '5 milliseconds' WHERE id=$1`, id)
+		require.NoError(t, err)
+		var rejErr error
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); _, rejErr = svc.Reject(ctx, "r0", id) }()
+		go func() {
+			defer wg.Done()
+			deadline := time.Now().Add(2 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := svc.ExpireDue(ctx); err != nil {
+					return
+				}
+				var s string
+				if pool.QueryRow(ctx, `SELECT status FROM offers WHERE id=$1`, id).Scan(&s) == nil && s != "PENDING" {
+					return
+				}
+			}
+		}()
+		wg.Wait()
+		final := offerStatus(t, pool, id)
+		if rejErr == nil {
+			require.Equal(t, "REJECTED", final)
+		} else {
+			require.Equal(t, "OFFER_EXPIRED", apiCode(rejErr))
+			require.Equal(t, "EXPIRED", final)
+		}
+		require.Equal(t, 1, reserved(t, pool, "r0"))
+		require.Equal(t, 1, events(t, pool, "offer_rejected")+events(t, pool, "offer_expired"))
+		mustInvariants(t, pool)
+	}
+}
+
+// Reject racing accept on the same offer: exactly one wins and the state matches it.
+func TestRejectVsAcceptOneWinner(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		pool, svc, id := twoLiveOffers(t)
+		var accErr, rejErr error
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); _, accErr = svc.Accept(ctx, "r0", id) }()
+		go func() { defer wg.Done(); _, rejErr = svc.Reject(ctx, "r0", id) }()
+		wg.Wait()
+		require.True(t, (accErr == nil) != (rejErr == nil), "accept=%v reject=%v", accErr, rejErr)
+		var rider *string
+		require.NoError(t, pool.QueryRow(ctx, `SELECT rider_id FROM orders WHERE id='o0'`).Scan(&rider))
+		if accErr == nil {
+			require.Equal(t, "OFFER_NOT_AVAILABLE", apiCode(rejErr))
+			require.Equal(t, "ACCEPTED", offerStatus(t, pool, id))
+			require.NotNil(t, rider)
+			require.Equal(t, 2, reserved(t, pool, "r0"))
+		} else {
+			require.Equal(t, "OFFER_NOT_AVAILABLE", apiCode(accErr))
+			require.Equal(t, "REJECTED", offerStatus(t, pool, id))
+			require.Nil(t, rider)
+			require.Equal(t, 1, reserved(t, pool, "r0"))
+		}
+		mustInvariants(t, pool)
+	}
+}

@@ -40,4 +40,15 @@ func Register(rg *gin.RouterGroup, svc *Service) {
 		}
 		c.JSON(http.StatusOK, gin.H{"offer_id": c.Param("offerId"), "order_id": orderID, "status": "ACCEPTED"})
 	})
+	rg.POST("/riders/:id/offers/:offerId/reject", func(c *gin.Context) {
+		if !own(c) {
+			return
+		}
+		orderID, err := svc.Reject(c.Request.Context(), c.Param("id"), c.Param("offerId"))
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"offer_id": c.Param("offerId"), "order_id": orderID, "status": "REJECTED"})
+	})
 }

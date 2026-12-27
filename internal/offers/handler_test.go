@@ -68,3 +68,36 @@ func TestAcceptUnknownOffer404(t *testing.T) {
 	_, svc := setup(t, 1, 0, 2)
 	require.Equal(t, 404, call(t, svc, "POST", "/api/riders/r0/offers/nope/accept", "r0", "rider").Code)
 }
+
+func TestRejectEndpoint(t *testing.T) {
+	_, svc := setup(t, 1, 1, 2)
+	id, _ := svc.Offer(ctx, "o0", "r0")
+	for i := 0; i < 2; i++ { // a repeat is also 200
+		w := call(t, svc, "POST", "/api/riders/r0/offers/"+id+"/reject", "r0", "rider")
+		require.Equal(t, 200, w.Code, w.Body.String())
+		require.JSONEq(t, `{"offer_id":"`+id+`","order_id":"o0","status":"REJECTED"}`, w.Body.String())
+	}
+}
+
+func TestRejectEndpointOwnership(t *testing.T) {
+	_, svc := setup(t, 2, 1, 2)
+	id, _ := svc.Offer(ctx, "o0", "r0")
+	require.Equal(t, 403, call(t, svc, "POST", "/api/riders/r0/offers/"+id+"/reject", "r1", "rider").Code)
+	require.Equal(t, 404, call(t, svc, "POST", "/api/riders/r1/offers/"+id+"/reject", "r1", "rider").Code)
+}
+
+func TestRejectEndpointConflicts(t *testing.T) {
+	pool, svc := setup(t, 1, 2, 2)
+	late, _ := svc.Offer(ctx, "o0", "r0")
+	_, _ = pool.Exec(ctx, `UPDATE offers SET expires_at = now() - interval '1 second' WHERE id=$1`, late)
+	w := call(t, svc, "POST", "/api/riders/r0/offers/"+late+"/reject", "r0", "rider")
+	require.Equal(t, 409, w.Code)
+	require.Contains(t, w.Body.String(), "OFFER_EXPIRED")
+
+	taken, _ := svc.Offer(ctx, "o1", "r0")
+	_, err := svc.Accept(ctx, "r0", taken)
+	require.NoError(t, err)
+	w = call(t, svc, "POST", "/api/riders/r0/offers/"+taken+"/reject", "r0", "rider")
+	require.Equal(t, 409, w.Code)
+	require.Contains(t, w.Body.String(), "OFFER_NOT_AVAILABLE")
+}

@@ -136,6 +136,54 @@ func (s *Service) Accept(ctx context.Context, riderID, offerID string) (string, 
 	return orderID, lost
 }
 
+// Reject declines a live offer and gives the reservation back, in the tx whose UPDATE moved
+// it out of PENDING. Same deadline rule as Accept; past it the sweeper owns the release.
+// Repeating a successful reject is a no-op success. The sweeper then re-queues the order
+// and PriorRiders puts this rider last.
+func (s *Service) Reject(ctx context.Context, riderID, offerID string) (string, error) {
+	var orderID string
+	err := s.pool.QueryRow(ctx, `SELECT order_id FROM offers WHERE id=$1 AND rider_id=$2`, offerID, riderID).Scan(&orderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", httpx.NotFound("offer not found")
+	} else if err != nil {
+		return "", err
+	}
+	var lost error
+	err = pg.WithTx(ctx, s.pool, func(tx pg.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM orders WHERE id=$1 FOR UPDATE`, orderID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE offers SET status='REJECTED'
+			WHERE id=$1 AND rider_id=$2 AND status='PENDING' AND expires_at > clock_timestamp()`, offerID, riderID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var status string
+			if err := tx.QueryRow(ctx, `SELECT status FROM offers WHERE id=$1`, offerID).Scan(&status); err != nil {
+				return err
+			}
+			switch status {
+			case "REJECTED":
+				return nil // retry of a successful reject
+			case "PENDING", "EXPIRED":
+				lost = httpx.Conflict("OFFER_EXPIRED", "the offer expired before it was rejected")
+			default:
+				lost = httpx.Conflict("OFFER_NOT_AVAILABLE", "the offer is no longer available")
+			}
+			return nil
+		}
+		if err := releaseRider(ctx, tx, riderID); err != nil {
+			return err
+		}
+		return event(ctx, tx, orderID, "offer_rejected", map[string]string{"rider": riderID, "offer": offerID})
+	})
+	if err != nil {
+		return "", err
+	}
+	return orderID, lost
+}
+
 // ListPending returns the rider's offers that can still be accepted right now.
 func (s *Service) ListPending(ctx context.Context, riderID string) ([]Pending, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, order_id FROM offers
