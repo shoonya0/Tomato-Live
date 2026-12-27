@@ -41,7 +41,7 @@ Mandatory M1 to M7, integration race tests, the simulator, and the bonus: 1+1 po
 | M4 Locations | 24 | nearest by distance; silent riders swept after 60 s |
 | M5 Dispatch | 62 | one live offer per order, capacity held, late accept 409, reject releases once, POISON and Redis-error requeue, invariants shown to fail, simulation with no double assignment |
 | M6 Tracking | 24 | snapshot then live events; owner only; closes at token or session expiry; stream cap under parallel opens; no goroutine leak; no publish on rollback |
-| M7 Support | 18 | answers come only from tools; refusal and FAQ make no LLM call |
+| M7 Support | 23 | answers come only from tools; refusal and FAQ make no LLM call; the paraphraser sees only the tool answer and falls back on error or timeout; "data does not show why" instead of a guess |
 
 Exact files and lines per requirement, and the known gaps: [`_docs/TESTS.md`](_docs/TESTS.md).
 
