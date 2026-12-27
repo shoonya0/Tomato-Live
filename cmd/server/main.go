@@ -89,6 +89,7 @@ func main() {
 	paySvc.Notify = pub
 	payments.Register(api, paySvc, cfg.WebhookSecret)
 	// SSE: EventSource cannot set headers, so this group alone also accepts ?token=.
+	tracking.RegisterToken(authed, pool, cfg.JWTSecret)
 	tracking.Register(api.Group("", auth.Authenticate(cfg.JWTSecret, true)), pool, loc, rdb, "", 15*time.Second)
 
 	log.Fatal(r.Run(cfg.Addr))

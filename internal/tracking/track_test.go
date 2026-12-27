@@ -1,6 +1,7 @@
 package tracking_test
 
 import (
+	"encoding/json"
 	"bufio"
 	"context"
 	"net/http"
@@ -38,6 +39,7 @@ func newEnv(t *testing.T) *env {
 	r := gin.New()
 	r.Use(httpx.RequestID(), httpx.ErrorHandler())
 	tracking.Register(r.Group("/api", auth.Authenticate(secret, true)), pool, loc, rdb, prefix, 50*time.Millisecond)
+	tracking.RegisterToken(r.Group("/api", auth.Authenticate(secret, false)), pool, secret)
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	return &env{srv, pool, pub, loc}
@@ -156,6 +158,44 @@ func TestTrackCapsStreamsPerUser(t *testing.T) {
 		r, _ := e.open(t, "o1", token, false)
 		return r.StatusCode == 200
 	}, 3*time.Second, 100*time.Millisecond)
+}
+
+func (e *env) streamToken(t *testing.T, orderID, bearer string) (int, string) {
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/orders/"+orderID+"/track-token", nil)
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	var out struct {
+		Token     string `json:"token"`
+		ExpiresIn int    `json:"expires_in"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode == 200 {
+		require.Equal(t, 60, out.ExpiresIn)
+	}
+	return resp.StatusCode, out.Token
+}
+
+func TestStreamTokenOpensTheStreamViaQuery(t *testing.T) {
+	e := newEnv(t)
+	testutil.SeedOrder(t, e.pool, "o1", "READY", true, "")
+	testutil.SeedOrder(t, e.pool, "o2", "READY", true, "")
+	testutil.SeedUser(t, e.pool, "other", "customer")
+
+	code, _ := e.streamToken(t, "o1", tok(t, "other", "customer"))
+	require.Equal(t, 404, code, "must not mint a token for someone else's order")
+	code, _ = e.streamToken(t, "o1", "")
+	require.Equal(t, 401, code)
+
+	code, st := e.streamToken(t, "o1", tok(t, "cust-o1", "customer"))
+	require.Equal(t, 200, code)
+	resp, ch := e.open(t, "o1", st, true)
+	require.Equal(t, 200, resp.StatusCode)
+	next(t, ch, "snapshot ")
+
+	resp, _ = e.open(t, "o2", st, true)
+	require.Equal(t, 401, resp.StatusCode, "token is scoped to one order")
 }
 
 func TestTrackSnapshotThenLiveEvents(t *testing.T) {

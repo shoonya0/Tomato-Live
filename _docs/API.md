@@ -91,8 +91,14 @@ event: snapshot
 data: {"order_id":"…","status":"READY","rider_id":"rider-…","rider":{"lat":12.971,"lng":77.591},"eta_seconds":554}
 ```
 ```bash
-curl -N "$U/api/orders/$ORDER/track?token=$CUSTOMER"
+curl -N "$U/api/orders/$ORDER/track?token=$CUSTOMER"   # session JWT in the URL: works, but can leak into logs
 ```
+Preferably mint a stream token first. It is valid for 60 s and for this one order only, so the URL does not carry your session:
+```bash
+ST=$(curl -s -X POST $U/api/orders/$ORDER/track-token -H "Authorization: Bearer $CUSTOMER" | jq -r .token)
+curl -N "$U/api/orders/$ORDER/track?token=$ST"
+```
+`POST /api/orders/:id/track-token` answers `{"token":"…","expires_in":60}` for the order's customer, its rider or an admin (else 404). A stream ends when the session that opened it expires, and a user may hold at most 10 open streams (then 429 `RATE_LIMITED`).
 ETA is the rider to restaurant leg (before pickup) plus restaurant to customer, at an assumed city speed, and is recomputed on every location ping.
 
 ### POST /api/support/ask (any signed-in user)

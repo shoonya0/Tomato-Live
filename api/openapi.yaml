@@ -60,12 +60,32 @@ paths:
         "200": {description: Updated order, content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}}
         "403": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
+  /api/orders/{id}/track-token:
+    post:
+      summary: Mint a 60 s stream token for one order's tracking stream
+      description: >
+        Returns a token good only for GET /api/orders/{id}/track?token=..., so the URL does not
+        carry the session JWT. Allowed for the order's customer, its rider and admin.
+      parameters: [{$ref: "#/components/parameters/id"}]
+      responses:
+        "200":
+          description: Stream token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string}
+                  expires_in: {type: integer, example: 60}
+        "404": {$ref: "#/components/responses/Error"}
   /api/orders/{id}/track:
     get:
       summary: Live tracking (Server-Sent Events)
       description: >
         Sends a snapshot, then status, location and eta events, plus a heartbeat.
-        EventSource cannot set headers, so this route also accepts ?token=.
+        EventSource cannot set headers, so this route also accepts ?token= (a stream token from
+        POST /api/orders/{id}/track-token is preferred; the session JWT still works). The stream ends
+        when the token's session expires. At most 10 open streams per user, then 429 RATE_LIMITED.
       parameters:
         - {$ref: "#/components/parameters/id"}
         - {name: token, in: query, schema: {type: string}}
