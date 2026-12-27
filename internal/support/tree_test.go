@@ -55,6 +55,16 @@ func TestRoute(t *testing.T) {
 		"":                                   "",
 		"   ":                                "",
 		"What is the capital of France":      "",
+		// #39: food/meal/package and long/slow alone are not about an order
+		"how long does food last in the fridge": "",
+		"where is the best food in Tokyo":       "",
+		"slow cooker meal recipes":              "",
+		"how long does a package take to ship":  "",
+		"food is taking too long":               "why_late",
+		"my meal is slow":                       "why_late",
+		"where is my package":                   "where",
+		"how long until my food arrives":        "why_late",
+		"the delivery is so slow":               "why_late",
 	}
 	for q, want := range cases {
 		got, ok := Route(q)

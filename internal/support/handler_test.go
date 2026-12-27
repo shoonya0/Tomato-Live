@@ -175,3 +175,14 @@ func TestAdminDelaySummary(t *testing.T) {
 	worst := out["worst"].([]any)
 	require.Equal(t, "o1", worst[0].(map[string]any)["order_id"])
 }
+
+// #39: an off-topic question with an intent word and a loose noun is refused, with no tools
+// and no model call, even when an order id is sent.
+func TestAskOffTopicWithOrderWordsIsRefused(t *testing.T) {
+	a := newAPI(t)
+	code, out := a.ask(t, "cust-o1", "customer", map[string]any{"question": "how long does food last in the fridge", "order_id": "o1"})
+	require.Equal(t, 200, code)
+	require.Equal(t, "refusal", out["source"])
+	require.Empty(t, out["tools_used"])
+	require.EqualValues(t, 0, a.para.calls.Load())
+}
