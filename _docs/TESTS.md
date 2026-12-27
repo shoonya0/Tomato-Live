@@ -12,7 +12,7 @@ Run everything: `docker compose up -d postgres redis && go test -race ./...`. Pa
 | M4 Locations and presence | riders, geo | 24 | pass | - |
 | M5 Dispatch | dispatch, offers, invariants, store/pg | 62 | pass | - (reject added, #40) |
 | M6 Tracking (SSE, ETA) | tracking, auth | 24 | pass | - |
-| M7 Support | support | 18 | pass | - (off-topic routing fixed, #39) |
+| M7 Support | support | 23 | pass | - (off-topic routing fixed, #39) |
 
 ## M1 Auth and roles (JWT), input validation, one error format
 
@@ -155,5 +155,10 @@ Gaps: none of the recorded ones remain. A stranger gets 404 (intended, see `TRAC
 | `internal/support/handler_test.go:118-144` | TestAskIsolationAndValidation | foreign order 404, validation 400 |
 | `internal/support/handler_test.go:146-177` | TestAdminDelaySummary | admin summary and its access rules |
 | `internal/support/handler_test.go:181-188` | TestAskOffTopicWithOrderWordsIsRefused | "how long does food last in the fridge" with an order id: refusal, no tools, 0 LLM calls (#39) |
+| `internal/support/gaps_test.go:67-83` | TestParaphraserSeesOnlyTheToolAnswer | the paraphraser gets exactly the tool answer, none of the question (which tries to steer it) |
+| `internal/support/gaps_test.go:85-110` | TestParaphraserFailureFallsBackToToolText | model error, empty reply and a hanging call (cut at 2 s) all return the tool text |
+| `internal/support/gaps_test.go:112-131` | TestWhereWithRiderPositionGivesETA | with a rider position "where" adds the ETA, and `get_rider_eta` is listed |
+| `internal/support/gaps_test.go:133-149` | TestLateWithoutKnownCauseSaysDataDoesNotShowWhy | late with no known cause: "the data does not show why", counted as unclassified |
+| `internal/support/gaps_test.go:151-169` | TestDelaySummaryWindow | finished orders count only inside the window; active ones always |
 
-Gaps: the text sent to the paraphraser is never checked; LLM error or timeout fallback, rider ETA answer, admin time window and "data does not show why" wording untested.
+Gaps: none of the recorded ones remain. No production paraphraser exists yet (`Para` is nil by default), so these tests use a fake.
